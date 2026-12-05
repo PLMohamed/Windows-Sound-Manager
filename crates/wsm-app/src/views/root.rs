@@ -203,16 +203,11 @@ fn nav_item(section: Section, active: Section, cx: &mut Context<RootView>) -> im
             cx.notify();
         }
     }))
-    .child(
-        div()
-            .size(px(6.0))
-            .rounded_full()
-            .bg(if selected {
-                theme::accent()
-            } else {
-                theme::border()
-            }),
-    )
+    .child(div().size(px(6.0)).rounded_full().bg(if selected {
+        theme::accent()
+    } else {
+        theme::border()
+    }))
     .child(section.label())
 }
 
@@ -252,5 +247,8 @@ fn status_bar() -> Div {
         .text_xs()
         .text_color(theme::text_muted())
         .child("Foundation build · no audio engine attached")
-        .child(SharedString::from(format!("v{}", env!("CARGO_PKG_VERSION"))))
+        .child(SharedString::from(format!(
+            "v{}",
+            env!("CARGO_PKG_VERSION")
+        )))
 }

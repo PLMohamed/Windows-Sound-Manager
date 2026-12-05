@@ -31,7 +31,9 @@ impl ComApartment {
     /// Initializes a multi-threaded apartment on the current thread.
     #[cfg(not(windows))]
     pub fn initialize_mta() -> Result<Self, PlatformError> {
-        Err(PlatformError::Unsupported("COM is only available on Windows"))
+        Err(PlatformError::Unsupported(
+            "COM is only available on Windows",
+        ))
     }
 }
 

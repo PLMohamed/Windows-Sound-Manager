@@ -1,6 +1,6 @@
 //! Audio session discovery and per-application controls.
 
-use wsm_core::{AudioApplication, AudioSession, ApplicationId, SessionId};
+use wsm_core::{ApplicationId, AudioApplication, AudioSession, SessionId};
 
 use crate::PlatformError;
 

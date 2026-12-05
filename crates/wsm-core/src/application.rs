@@ -41,7 +41,9 @@ impl AppIdentity {
     pub fn display_name(&self) -> &str {
         match self {
             Self::Executable { name, .. }
-            | Self::Packaged { display_name: name, .. }
+            | Self::Packaged {
+                display_name: name, ..
+            }
             | Self::System { name } => name,
             Self::Unknown => "Unknown application",
         }

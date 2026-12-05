@@ -85,12 +85,7 @@ fn page(
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme::accent())
-                        .child(kicker),
-                )
+                .child(div().text_xs().text_color(theme::accent()).child(kicker))
                 .child(div().text_2xl().child(title))
                 .child(
                     div()

@@ -128,7 +128,10 @@ impl RoutingGraph {
     }
 
     #[must_use]
-    pub fn routes_for_application(&self, application: ApplicationId) -> impl Iterator<Item = &Route> {
+    pub fn routes_for_application(
+        &self,
+        application: ApplicationId,
+    ) -> impl Iterator<Item = &Route> {
         self.routes
             .iter()
             .filter(move |route| route.application == application)
@@ -178,9 +181,7 @@ mod tests {
     #[test]
     fn mute_and_gain_affect_effective_gain() {
         let mut graph = RoutingGraph::new();
-        let route = graph
-            .add(ApplicationId::new(1), DeviceId::new(2))
-            .unwrap();
+        let route = graph.add(ApplicationId::new(1), DeviceId::new(2)).unwrap();
 
         graph.set_gain(route, Volume::new(0.5).unwrap()).unwrap();
         assert!((graph.routes()[0].effective_gain() - 0.5).abs() < f32::EPSILON);
