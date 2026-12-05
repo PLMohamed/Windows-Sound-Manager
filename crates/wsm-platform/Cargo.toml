@@ -1,0 +1,18 @@
+[package]
+name = "wsm-platform"
+description = "Windows platform adapters for Windows Sound Manager"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+wsm-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+
+[lints]
+workspace = true

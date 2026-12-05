@@ -1,0 +1,32 @@
+# Local planning and design documents. Never committed.
+/docs/
+
+# Rust build output
+/target/
+**/*.rs.bk
+*.pdb
+
+# Windows packaging output
+/dist/
+/artifacts/
+*.msi
+*.msix
+*.msixbundle
+*.appx
+*.appxbundle
+*.wixobj
+*.wixpdb
+
+# Logs and local environment
+*.log
+.env
+.env.*
+!.env.example
+
+# Editors and OS files
+.vs/
+.idea/
+.vscode/
+*.user
+Thumbs.db
+desktop.ini
