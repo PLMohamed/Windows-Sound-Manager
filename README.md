@@ -8,8 +8,9 @@ each application-to-device connection has independent volume and mute controls.
 
 > Status: foundation scaffold. The repository currently contains the project
 > skeleton, domain model, and UI shell. No audio is captured or routed yet.
-> The workspace has not been compiled in this checkout; install the toolchain
-> below to verify it.
+> The workspace compiles, all unit tests pass, and the GPUI window opens on
+> Windows 11 (verified with Rust 1.100.1, VS 2022 Build Tools, and Windows SDK
+> 10.0.22621).
 
 ## Product goals
 

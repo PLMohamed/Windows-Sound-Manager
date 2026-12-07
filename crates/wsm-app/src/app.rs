@@ -9,14 +9,16 @@ pub fn run() {
     Application::new().run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1180.0), px(760.0)), cx);
 
-        cx.open_window(
+        if let Err(error) = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
             |_, cx| cx.new(|_| RootView::new()),
-        )
-        .detach_and_log_err(cx);
+        ) {
+            tracing::error!(%error, "failed to open the main window");
+            return;
+        }
 
         cx.activate(true);
     });

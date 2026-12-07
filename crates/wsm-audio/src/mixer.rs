@@ -42,8 +42,8 @@ pub fn soft_limit(sample: f32) -> f32 {
         sample
     } else {
         let excess = magnitude - KNEE;
-        let compressed = KNEE + excess / (1.0 + excess * 4.0);
-        compressed.copysign(sample).min(1.0)
+        let compressed = (KNEE + excess / (1.0 + excess * 4.0)).min(1.0);
+        compressed.copysign(sample)
     }
 }
 

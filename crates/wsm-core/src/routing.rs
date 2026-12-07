@@ -127,7 +127,6 @@ impl RoutingGraph {
         Ok(())
     }
 
-    #[must_use]
     pub fn routes_for_application(
         &self,
         application: ApplicationId,
@@ -137,7 +136,6 @@ impl RoutingGraph {
             .filter(move |route| route.application == application)
     }
 
-    #[must_use]
     pub fn routes_for_output(&self, output: DeviceId) -> impl Iterator<Item = &Route> {
         self.routes
             .iter()
