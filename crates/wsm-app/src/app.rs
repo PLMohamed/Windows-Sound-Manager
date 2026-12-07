@@ -14,7 +14,7 @@ pub fn run() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            |_, cx| cx.new(|_| RootView::new()),
+            |_, cx| cx.new(RootView::new),
         ) {
             tracing::error!(%error, "failed to open the main window");
             return;

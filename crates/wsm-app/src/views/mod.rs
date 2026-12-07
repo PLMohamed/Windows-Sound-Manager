@@ -1,3 +1,4 @@
+mod devices;
 mod panels;
 mod root;
 

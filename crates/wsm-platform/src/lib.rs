@@ -2,13 +2,19 @@
 //!
 //! The domain never sees COM objects. This crate owns initialization, endpoint
 //! and session enumeration, notifications, and the conversion into
-//! [`wsm_core`] values. The implementations are intentionally thin so the rest
-//! of the application can be developed and tested without a live audio device.
+//! [`wsm_core`] values. All COM work runs on the dedicated platform worker
+//! thread ([`PlatformWorker`]); the UI only exchanges owned values and commands.
 
 pub mod com;
 pub mod devices;
 pub mod error;
 pub mod notifications;
 pub mod sessions;
+pub mod worker;
 
+mod shell;
+
+pub use devices::{DeviceControl, DeviceProvider, EndpointLevel, stable_device_id};
 pub use error::PlatformError;
+pub use notifications::{PlatformEvent, PlatformEventSink};
+pub use worker::{PlatformCommand, PlatformWorker};

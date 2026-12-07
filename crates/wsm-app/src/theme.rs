@@ -46,3 +46,7 @@ pub fn success() -> Rgba {
 pub fn warning() -> Rgba {
     rgb(0xf3c969)
 }
+
+pub fn danger() -> Rgba {
+    rgb(0xf07178)
+}
