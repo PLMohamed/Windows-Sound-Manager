@@ -145,7 +145,9 @@ mod windows_notifications {
             _device_id: &PCWSTR,
             _key: &PROPERTYKEY,
         ) -> windows::core::Result<()> {
-            self.wake_worker();
+            // Property churn (friendly names, form factors, driver metadata)
+            // does not need a snapshot and can arrive in bursts. Ignoring it
+            // keeps the device list from re-enumerating continuously.
             Ok(())
         }
     }

@@ -35,6 +35,7 @@ pub trait DeviceControl {
         volume: Volume,
     ) -> Result<EndpointLevel, PlatformError>;
     fn set_muted(&mut self, device: DeviceId, muted: bool) -> Result<EndpointLevel, PlatformError>;
+    fn set_default(&mut self, device: DeviceId) -> Result<(), PlatformError>;
 }
 
 /// FNV-1a 64-bit hash of the endpoint ID string.
@@ -113,9 +114,9 @@ mod windows_backend {
     use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::{
-        DEVICE_STATE, DEVICE_STATEMASK_ALL, EDataFlow, IAudioClient, IMMDevice,
-        IMMDeviceCollection, IMMDeviceEnumerator, MMDeviceEnumerator,
-        PKEY_AudioEndpoint_FormFactor, eCapture, eConsole, eRender,
+        DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_DISABLED, DEVICE_STATE_UNPLUGGED,
+        EDataFlow, IAudioClient, IMMDevice, IMMDeviceCollection, IMMDeviceEnumerator,
+        MMDeviceEnumerator, PKEY_AudioEndpoint_FormFactor, eCapture, eConsole, eRender,
     };
     use windows::Win32::System::Com::StructuredStorage::{
         PROPVARIANT, PropVariantToInt32, PropVariantToStringAlloc,
@@ -131,6 +132,15 @@ mod windows_backend {
     };
     use crate::notifications::NotificationGuard;
     use crate::worker::WorkerMessage;
+
+    /// Endpoints shown by the app.
+    ///
+    /// `NOTPRESENT` endpoints are stale entries that Windows keeps for devices
+    /// it has seen before. They are hidden by default in Windows Sound
+    /// settings, and re-activating them can provoke notification storms, so
+    /// they are excluded here instead of being surfaced as a noisy list.
+    const VISIBLE_DEVICE_STATES: u32 =
+        DEVICE_STATE_ACTIVE.0 | DEVICE_STATE_DISABLED.0 | DEVICE_STATE_UNPLUGGED.0;
 
     pub(crate) struct WindowsBackend {
         enumerator: IMMDeviceEnumerator,
@@ -181,8 +191,10 @@ mod windows_backend {
                     // SAFETY: the enumerator lives on this thread; the returned
                     // collection is released when it goes out of scope.
                     unsafe {
-                        self.enumerator
-                            .EnumAudioEndpoints(flow, DEVICE_STATE(DEVICE_STATEMASK_ALL))
+                        self.enumerator.EnumAudioEndpoints(
+                            flow,
+                            DEVICE_STATE(VISIBLE_DEVICE_STATES),
+                        )
                     }
                     .map_err(|error| {
                         PlatformError::from_windows("IMMDeviceEnumerator::EnumAudioEndpoints", error)
@@ -245,6 +257,15 @@ mod windows_backend {
 
         pub(crate) fn open_sound_settings(&self) -> Result<(), PlatformError> {
             crate::shell::open_sound_settings()
+        }
+
+        pub(crate) fn set_default(&mut self, device: DeviceId) -> Result<(), PlatformError> {
+            let endpoint = self
+                .endpoints
+                .get(&device)
+                .ok_or(PlatformError::DeviceNotFound(device))?;
+
+            crate::policy::set_default_endpoint(endpoint)
         }
 
         fn default_id(&self, flow: EDataFlow) -> Option<DeviceId> {
@@ -415,6 +436,10 @@ mod windows_backend {
         ) -> Result<EndpointLevel, PlatformError> {
             WindowsBackend::set_muted(self, device, muted)
         }
+
+        fn set_default(&mut self, device: DeviceId) -> Result<(), PlatformError> {
+            WindowsBackend::set_default(self, device)
+        }
     }
 
     fn mute_state(muted: bool) -> MuteState {
@@ -554,6 +579,12 @@ mod unsupported_backend {
                 "Windows sound settings are only available on Windows",
             ))
         }
+
+        pub(crate) fn set_default(&mut self, _device: DeviceId) -> Result<(), PlatformError> {
+            Err(PlatformError::Unsupported(
+                "default endpoint switching is only available on Windows",
+            ))
+        }
     }
 
     impl DeviceProvider for UnsupportedBackend {
@@ -589,6 +620,12 @@ mod unsupported_backend {
             _device: DeviceId,
             _muted: bool,
         ) -> Result<EndpointLevel, PlatformError> {
+            Err(PlatformError::Unsupported(
+                "WASAPI is only available on Windows",
+            ))
+        }
+
+        fn set_default(&mut self, _device: DeviceId) -> Result<(), PlatformError> {
             Err(PlatformError::Unsupported(
                 "WASAPI is only available on Windows",
             ))

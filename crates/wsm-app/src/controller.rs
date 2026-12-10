@@ -104,6 +104,15 @@ impl DeviceController {
         self.send_level_change(device, LevelChange::Muted(muted), cx);
     }
 
+    pub fn set_default(&mut self, device: DeviceId, cx: &mut Context<Self>) {
+        if let Some(worker) = &self.worker
+            && let Err(error) = worker.set_default_device(device)
+        {
+            self.report_error("setting default device", &error.to_string());
+        }
+        cx.notify();
+    }
+
     pub fn toggle_mute(&mut self, device: DeviceId, cx: &mut Context<Self>) {
         let Some(current) = self.device(device).map(|entry| entry.muted) else {
             return;
@@ -181,13 +190,23 @@ impl DeviceController {
             return false;
         }
 
+        let mut render_needed = false;
+
         for event in events {
             match event {
                 PlatformEvent::DevicesSnapshot(devices) => {
-                    self.devices = devices;
+                    // The worker already suppresses identical snapshots, but
+                    // keep the UI from repainting if a forced refresh returns
+                    // unchanged data.
+                    let changed = devices != self.devices;
+                    let was_loading = self.loading;
+                    if changed {
+                        self.devices = devices;
+                    }
                     self.status = PlatformStatus::Connected;
                     self.loading = false;
                     self.last_error = None;
+                    render_needed |= changed || was_loading;
                 }
                 PlatformEvent::EndpointVolumeChanged {
                     device,
@@ -197,10 +216,12 @@ impl DeviceController {
                     if let Some(entry) = self.devices.iter_mut().find(|entry| entry.id == device) {
                         entry.volume = volume;
                         entry.muted = muted;
+                        render_needed = true;
                     }
                 }
                 PlatformEvent::PlatformError { operation, message } => {
                     self.report_error(operation, &message);
+                    render_needed = true;
                 }
                 PlatformEvent::SessionAdded(_)
                 | PlatformEvent::SessionRemoved(_)
@@ -210,7 +231,7 @@ impl DeviceController {
             }
         }
 
-        true
+        render_needed
     }
 
     fn send_level_change(&mut self, device: DeviceId, change: LevelChange, cx: &mut Context<Self>) {

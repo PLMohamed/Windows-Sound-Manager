@@ -12,6 +12,7 @@ pub mod notifications;
 pub mod sessions;
 pub mod worker;
 
+mod policy;
 mod shell;
 
 pub use devices::{DeviceControl, DeviceProvider, EndpointLevel, stable_device_id};

@@ -291,7 +291,7 @@ fn active_controls(
         .items_center()
         .gap_2()
         .child(button(
-            "toggle-mute",
+            format!("toggle-mute-{id}"),
             if muted { "Unmute" } else { "Mute" },
             false,
             controller,
@@ -299,7 +299,7 @@ fn active_controls(
             move |controller, cx| controller.toggle_mute(id, cx),
         ))
         .child(step_button(
-            "volume-down",
+            format!("volume-down-{id}"),
             "−",
             device.volume.value() <= 0.0,
             controller,
@@ -319,7 +319,7 @@ fn active_controls(
                 .child(SharedString::from(format!("{percent}%"))),
         )
         .child(step_button(
-            "volume-up",
+            format!("volume-up-{id}"),
             "+",
             device.volume.value() >= 1.0,
             controller,
@@ -329,12 +329,12 @@ fn active_controls(
 
     if device.direction == DeviceDirection::Render && !device.is_default {
         controls = controls.child(button(
-            "set-default",
-            "Set default…",
+            format!("set-default-{id}"),
+            "Set default",
             false,
             controller,
             cx,
-            |controller, cx| controller.open_sound_settings(cx),
+            move |controller, cx| controller.set_default(id, cx),
         ));
     }
 
@@ -342,7 +342,7 @@ fn active_controls(
 }
 
 fn step_button(
-    id: &'static str,
+    id: impl Into<SharedString>,
     label: &'static str,
     disabled: bool,
     controller: &Entity<DeviceController>,
@@ -351,7 +351,7 @@ fn step_button(
 ) -> impl IntoElement {
     let entity = controller.clone();
     let base = div()
-        .id(id)
+        .id(id.into())
         .flex()
         .items_center()
         .justify_center()
@@ -375,7 +375,7 @@ fn step_button(
 }
 
 fn button(
-    id: &'static str,
+    id: impl Into<SharedString>,
     label: &'static str,
     disabled: bool,
     controller: &Entity<DeviceController>,
@@ -384,7 +384,7 @@ fn button(
 ) -> impl IntoElement {
     let entity = controller.clone();
     let base = div()
-        .id(id)
+        .id(id.into())
         .px_3()
         .py_1()
         .rounded_md()

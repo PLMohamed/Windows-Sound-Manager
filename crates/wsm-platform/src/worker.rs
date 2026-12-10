@@ -24,6 +24,7 @@ pub enum PlatformCommand {
     RefreshDevices,
     SetEndpointVolume { device: DeviceId, volume: Volume },
     SetEndpointMuted { device: DeviceId, muted: bool },
+    SetDefaultDevice { device: DeviceId },
     OpenSoundSettings,
     Shutdown,
 }
@@ -83,6 +84,14 @@ impl PlatformWorker {
     /// Sets an endpoint's mute state.
     pub fn set_endpoint_muted(&self, device: DeviceId, muted: bool) -> Result<(), PlatformError> {
         self.send(PlatformCommand::SetEndpointMuted { device, muted })
+    }
+
+    /// Switches the Windows default playback endpoint.
+    ///
+    /// Uses the undocumented `IPolicyConfig` interface; the worker falls back
+    /// to opening Windows sound settings when it is unavailable.
+    pub fn set_default_device(&self, device: DeviceId) -> Result<(), PlatformError> {
+        self.send(PlatformCommand::SetDefaultDevice { device })
     }
 
     /// Opens the Windows sound settings page.
@@ -155,7 +164,7 @@ fn run_worker(
     };
 
     let mut last_snapshot: Vec<AudioDevice> = Vec::new();
-    publish_snapshot(&mut backend, &events, &mut last_snapshot);
+    publish_snapshot(&mut backend, &events, &mut last_snapshot, true);
 
     while let Ok(message) = commands.recv() {
         match message {
@@ -169,7 +178,7 @@ fn run_worker(
                 if !coalesce_notifications(&commands, &mut backend, &events, &mut last_snapshot) {
                     break;
                 }
-                publish_snapshot(&mut backend, &events, &mut last_snapshot);
+                publish_snapshot(&mut backend, &events, &mut last_snapshot, false);
             }
         }
     }
@@ -209,7 +218,7 @@ fn handle_command(
     match command {
         PlatformCommand::Shutdown => false,
         PlatformCommand::RefreshDevices => {
-            publish_snapshot(backend, events, last_snapshot);
+            publish_snapshot(backend, events, last_snapshot, true);
             true
         }
         PlatformCommand::SetEndpointVolume { device, volume } => {
@@ -223,6 +232,20 @@ fn handle_command(
             match backend.set_muted(device, muted) {
                 Ok(level) => apply_level(device, level, events, last_snapshot),
                 Err(error) => emit_error(events, "setting endpoint mute", &error),
+            }
+            true
+        }
+        PlatformCommand::SetDefaultDevice { device } => {
+            match backend.set_default(device) {
+                Ok(()) => publish_snapshot(backend, events, last_snapshot, false),
+                Err(error) => {
+                    // Keep the documented Settings path working when the
+                    // undocumented policy interface is unavailable.
+                    emit_error(events, "setting default device", &error);
+                    if let Err(fallback) = backend.open_sound_settings() {
+                        emit_error(events, "opening sound settings", &fallback);
+                    }
+                }
             }
             true
         }
@@ -257,10 +280,23 @@ fn publish_snapshot(
     backend: &mut PlatformBackend,
     events: &Sender<PlatformEvent>,
     last_snapshot: &mut Vec<AudioDevice>,
+    force: bool,
 ) {
     match backend.enumerate() {
         Ok(mut devices) => {
             sort_devices(&mut devices);
+            if !force && devices == *last_snapshot {
+                tracing::trace!(
+                    endpoints = devices.len(),
+                    "endpoint snapshot unchanged; skipping publish"
+                );
+                return;
+            }
+            tracing::debug!(
+                endpoints = devices.len(),
+                forced = force,
+                "publishing endpoint snapshot"
+            );
             *last_snapshot = devices.clone();
             let _ = events.send(PlatformEvent::DevicesSnapshot(devices));
         }
