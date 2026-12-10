@@ -5,6 +5,7 @@
 //! [`wsm_core`] values. All COM work runs on the dedicated platform worker
 //! thread ([`PlatformWorker`]); the UI only exchanges owned values and commands.
 
+pub mod appearance;
 pub mod com;
 pub mod devices;
 pub mod error;
@@ -14,6 +15,8 @@ pub mod worker;
 
 mod policy;
 mod shell;
+
+pub use appearance::{Rgb, SystemAppearance, read_system_appearance};
 
 pub use devices::{DeviceControl, DeviceProvider, EndpointLevel, stable_device_id};
 pub use error::PlatformError;
