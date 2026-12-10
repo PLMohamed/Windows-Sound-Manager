@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CoreError, DeviceId, Volume};
+use crate::{CoreError, DeviceId, MuteState, Volume};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DeviceDirection {
@@ -139,6 +139,7 @@ pub struct AudioDevice {
     pub format: AudioFormat,
     pub capabilities: DeviceCapabilities,
     pub volume: Volume,
+    pub muted: MuteState,
 }
 
 impl AudioDevice {
@@ -150,7 +151,23 @@ impl AudioDevice {
 
 #[cfg(test)]
 mod tests {
-    use super::AudioFormat;
+    use super::{AudioDevice, AudioFormat, DeviceCapabilities};
+    use crate::{DeviceDirection, DeviceId, DeviceKind, DeviceState, MuteState, Volume};
+
+    fn sample_device(state: DeviceState) -> AudioDevice {
+        AudioDevice {
+            id: DeviceId::new(1),
+            name: "Speakers".to_owned(),
+            kind: DeviceKind::Speakers,
+            direction: DeviceDirection::Render,
+            state,
+            is_default: false,
+            format: AudioFormat::CD_QUALITY,
+            capabilities: DeviceCapabilities::default(),
+            volume: Volume::UNITY,
+            muted: MuteState::Unmuted,
+        }
+    }
 
     #[test]
     fn computes_frame_and_byte_rates() {
@@ -164,5 +181,18 @@ mod tests {
         assert!(AudioFormat::new(0, 2, 16).is_err());
         assert!(AudioFormat::new(48_000, 0, 16).is_err());
         assert!(AudioFormat::new(48_000, 2, 0).is_err());
+    }
+
+    #[test]
+    fn only_active_devices_are_available() {
+        assert!(sample_device(DeviceState::Active).is_available());
+        for state in [
+            DeviceState::Disabled,
+            DeviceState::Unplugged,
+            DeviceState::NotPresent,
+            DeviceState::Unknown,
+        ] {
+            assert!(!sample_device(state).is_available());
+        }
     }
 }

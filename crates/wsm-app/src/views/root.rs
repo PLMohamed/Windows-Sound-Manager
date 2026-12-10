@@ -1,10 +1,13 @@
 //! Application shell: sidebar, header, content, status bar.
 
 use gpui::prelude::*;
-use gpui::{Context, Div, IntoElement, Render, SharedString, Window, div, px};
+use gpui::{
+    Context, Div, Entity, IntoElement, Render, SharedString, Subscription, Window, div, px,
+};
 
+use crate::controller::{DeviceController, PlatformStatus};
 use crate::theme;
-use crate::views::panels;
+use crate::views::{devices, panels};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
@@ -57,25 +60,28 @@ impl Section {
 
 pub struct RootView {
     active: Section,
+    devices: Entity<DeviceController>,
+    _devices_subscription: Subscription,
 }
 
 impl RootView {
-    pub fn new() -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let devices = cx.new(DeviceController::new);
+        let subscription = cx.observe(&devices, |_, _, cx| cx.notify());
+
         Self {
             active: Section::Devices,
+            devices,
+            _devices_subscription: subscription,
         }
-    }
-}
-
-impl Default for RootView {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
 impl Render for RootView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.active;
+        let sidebar = sidebar(active, cx);
+        let controller = self.devices.read(cx);
 
         div()
             .flex()
@@ -83,7 +89,7 @@ impl Render for RootView {
             .size_full()
             .bg(theme::background())
             .text_color(theme::text())
-            .child(sidebar(active, cx))
+            .child(sidebar)
             .child(
                 div()
                     .flex()
@@ -93,13 +99,19 @@ impl Render for RootView {
                     .child(header(active))
                     .child(
                         div()
+                            .id("section-content")
                             .flex_1()
                             .min_h(px(0.0))
-                            .overflow_hidden()
+                            .overflow_y_scroll()
                             .p_8()
-                            .child(panels::panel(active)),
+                            .child(match active {
+                                Section::Devices => {
+                                    devices::panel(&self.devices, controller, cx).into_any_element()
+                                }
+                                _ => panels::panel(active).into_any_element(),
+                            }),
                     )
-                    .child(status_bar()),
+                    .child(status_bar(controller)),
             )
     }
 }
@@ -235,7 +247,13 @@ fn header(active: Section) -> Div {
         )
 }
 
-fn status_bar() -> Div {
+fn status_bar(controller: &DeviceController) -> Div {
+    let (platform_label, platform_color) = match controller.status() {
+        PlatformStatus::Starting => ("Platform starting", theme::warning()),
+        PlatformStatus::Connected => ("Platform connected", theme::success()),
+        PlatformStatus::Error(_) => ("Platform error", theme::danger()),
+    };
+
     div()
         .flex()
         .items_center()
@@ -246,7 +264,21 @@ fn status_bar() -> Div {
         .border_color(theme::border())
         .text_xs()
         .text_color(theme::text_muted())
-        .child("Foundation build · no audio engine attached")
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_4()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().size(px(6.0)).rounded_full().bg(platform_color))
+                        .child(platform_label),
+                )
+                .child("Engine disconnected · no audio engine attached"),
+        )
         .child(SharedString::from(format!(
             "v{}",
             env!("CARGO_PKG_VERSION")

@@ -6,11 +6,31 @@ routing that Windows exposes, the application owns a software routing and
 mixing layer: any application can be sent to one or more output devices, and
 each application-to-device connection has independent volume and mute controls.
 
-> Status: foundation scaffold. The repository currently contains the project
-> skeleton, domain model, and UI shell. No audio is captured or routed yet.
-> The workspace compiles, all unit tests pass, and the GPUI window opens on
-> Windows 11 (verified with Rust 1.100.1, VS 2022 Build Tools, and Windows SDK
-> 10.0.22621).
+> Status: Phase 0 foundations and Phase 1 device management are implemented. The
+> workspace builds, all unit tests pass, and the GPUI shell opens on Windows 11
+> (verified with Rust 1.100.1, VS 2022 Build Tools, and Windows SDK
+> 10.0.22621). The Devices section enumerates render and capture endpoints,
+> tracks hotplug/default changes, and controls endpoint volume and mute through
+> WASAPI. The audio engine itself is not implemented yet.
+>
+> Manual hardware checks (list parity with Windows sound settings, USB/Bluetooth
+> plug/unplug, and volume/mute against real endpoints) still need to be run on a
+> Windows 11 machine with at least two output devices.
+
+## Device management
+
+- Enumerates render and capture endpoints, including disabled and unplugged
+  devices, with stable IDs across refreshes and restarts. Stale `NOTPRESENT`
+  entries that Windows keeps for old hardware are hidden, matching the default
+  Sound settings view.
+- Reads friendly names, device kind, mix format, endpoint volume, mute, and the
+  default render/capture markers.
+- Watches Windows endpoint notifications and refreshes the list without
+  polling COM from the UI. Property-change and duplicate notifications are
+  coalesced so an idle device list does not re-enumerate continuously.
+- Controls endpoint volume and mute, and switches the default playback device
+  in-app through the undocumented `IPolicyConfig` interface. If that interface
+  is unavailable, the app falls back to the documented sound settings page.
 
 ## Product goals
 
