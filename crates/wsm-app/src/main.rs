@@ -3,6 +3,7 @@
 mod app;
 mod controller;
 mod theme;
+mod ui;
 mod views;
 
 use tracing_subscriber::EnvFilter;

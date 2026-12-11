@@ -14,14 +14,20 @@ use wsm_platform::{PlatformEvent, PlatformWorker};
 /// How often the controller drains platform events on the UI thread.
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 
-/// Volume change applied by the `-` / `+` endpoint controls.
-const VOLUME_STEP: f32 = 0.05;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlatformStatus {
     Starting,
     Connected,
     Error(String),
+}
+
+/// In-progress numeric entry for one endpoint's volume.
+#[derive(Debug, Clone)]
+struct VolumeEdit {
+    device: DeviceId,
+    text: String,
+    /// The next typed digit replaces the current value instead of appending.
+    replace_on_digit: bool,
 }
 
 /// Owns the platform worker and the endpoint snapshot shown by the device view.
@@ -31,6 +37,7 @@ pub struct DeviceController {
     status: PlatformStatus,
     loading: bool,
     last_error: Option<String>,
+    volume_edit: Option<VolumeEdit>,
 }
 
 impl DeviceController {
@@ -41,6 +48,7 @@ impl DeviceController {
             status: PlatformStatus::Starting,
             loading: true,
             last_error: None,
+            volume_edit: None,
         };
 
         controller.restart_worker(cx);
@@ -91,13 +99,119 @@ impl DeviceController {
         cx.notify();
     }
 
-    pub fn step_volume(&mut self, device: DeviceId, direction: f32, cx: &mut Context<Self>) {
+    /// Sets a device volume from a continuous 0.0–1.0 value.
+    pub fn set_volume(&mut self, device: DeviceId, volume: f32, cx: &mut Context<Self>) {
+        let next = Volume::clamped(volume);
+        self.send_level_change(device, LevelChange::Volume(next), cx);
+    }
+
+    /// Text currently being typed for `device`, if its value is being edited.
+    #[must_use]
+    pub fn volume_edit_text(&self, device: DeviceId) -> Option<&str> {
+        self.volume_edit
+            .as_ref()
+            .filter(|edit| edit.device == device)
+            .map(|edit| edit.text.as_str())
+    }
+
+    pub fn begin_volume_edit(&mut self, device: DeviceId, cx: &mut Context<Self>) {
         let Some(current) = self.device(device).map(|entry| entry.volume.value()) else {
             return;
         };
 
-        let next = Volume::clamped((current + direction * VOLUME_STEP).clamp(0.0, 1.0));
-        self.send_level_change(device, LevelChange::Volume(next), cx);
+        self.volume_edit = Some(VolumeEdit {
+            device,
+            text: format!("{}", (current * 100.0).round() as i32),
+            replace_on_digit: true,
+        });
+        cx.notify();
+    }
+
+    /// Starts editing by replacing the current value with the typed digit.
+    pub fn start_volume_edit_with_digit(
+        &mut self,
+        device: DeviceId,
+        digit: char,
+        cx: &mut Context<Self>,
+    ) {
+        if !digit.is_ascii_digit() || self.device(device).is_none() {
+            return;
+        }
+
+        self.volume_edit = Some(VolumeEdit {
+            device,
+            text: digit.to_string(),
+            replace_on_digit: false,
+        });
+        cx.notify();
+    }
+
+    pub fn cancel_volume_edit(&mut self, cx: &mut Context<Self>) {
+        if self.volume_edit.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Accepts a decimal digit while the numeric value is editable.
+    pub fn push_volume_digit(&mut self, device: DeviceId, digit: char, cx: &mut Context<Self>) {
+        let Some(edit) = self
+            .volume_edit
+            .as_mut()
+            .filter(|edit| edit.device == device)
+        else {
+            return;
+        };
+
+        if !digit.is_ascii_digit() {
+            return;
+        }
+
+        if edit.replace_on_digit {
+            edit.text.clear();
+            edit.replace_on_digit = false;
+        }
+
+        if edit.text.len() >= 3 {
+            return;
+        }
+
+        if edit.text == "0" {
+            edit.text.clear();
+        }
+        edit.text.push(digit);
+        cx.notify();
+    }
+
+    pub fn backspace_volume(&mut self, device: DeviceId, cx: &mut Context<Self>) {
+        let Some(edit) = self
+            .volume_edit
+            .as_mut()
+            .filter(|edit| edit.device == device)
+        else {
+            return;
+        };
+
+        edit.text.pop();
+        if edit.text.is_empty() {
+            edit.text.push('0');
+        }
+        edit.replace_on_digit = false;
+        cx.notify();
+    }
+
+    pub fn commit_volume_edit(&mut self, device: DeviceId, cx: &mut Context<Self>) {
+        let Some(edit) = self.volume_edit.take().filter(|edit| edit.device == device) else {
+            return;
+        };
+
+        if let Ok(percent) = edit.text.parse::<u16>() {
+            self.send_level_change(
+                device,
+                LevelChange::Volume(Volume::clamped(f32::from(percent.min(100)) / 100.0)),
+                cx,
+            );
+        }
+        cx.notify();
     }
 
     pub fn set_muted(&mut self, device: DeviceId, muted: bool, cx: &mut Context<Self>) {
