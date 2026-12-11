@@ -29,8 +29,6 @@ impl Rgb {
 pub struct HighContrastColors {
     /// Window background.
     pub background: Rgb,
-    /// Window surface. Windows often reports the same color as the background.
-    pub surface: Rgb,
     /// Window text.
     pub text: Rgb,
     /// Secondary text (`COLOR_GRAYTEXT`).
@@ -209,7 +207,6 @@ fn high_contrast_colors() -> Option<HighContrastColors> {
 
     Some(HighContrastColors {
         background,
-        surface: background,
         text,
         muted: {
             let muted = sys_color(COLOR_GRAYTEXT);

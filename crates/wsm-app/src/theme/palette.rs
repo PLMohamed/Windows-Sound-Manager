@@ -517,7 +517,6 @@ mod tests {
         ] {
             let system = HighContrastColors {
                 background,
-                surface: background,
                 text,
                 muted: text,
                 highlight,
