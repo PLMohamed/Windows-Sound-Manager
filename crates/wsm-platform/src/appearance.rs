@@ -21,6 +21,29 @@ impl Rgb {
     }
 }
 
+/// The system colors Windows uses for high contrast.
+///
+/// These are read from the active high-contrast theme, so both dark and light
+/// variants work. They are never mixed with the regular palette.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HighContrastColors {
+    /// Window background.
+    pub background: Rgb,
+    /// Window surface. Windows often reports the same color as the background.
+    pub surface: Rgb,
+    /// Window text.
+    pub text: Rgb,
+    /// Secondary text (`COLOR_GRAYTEXT`).
+    pub muted: Rgb,
+    /// Selection background (`COLOR_HIGHLIGHT`).
+    pub highlight: Rgb,
+    /// Text drawn on the selection background (`COLOR_HIGHLIGHTTEXT`).
+    pub highlight_text: Rgb,
+    /// Accent/link color (`COLOR_HOTLIGHT`), or the highlight color when the
+    /// theme does not define one.
+    pub accent: Rgb,
+}
+
 /// User appearance preferences that the design tokens adapt to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SystemAppearance {
@@ -30,6 +53,8 @@ pub struct SystemAppearance {
     pub animations_enabled: bool,
     /// The current DWM accent color, when one is available.
     pub accent: Option<Rgb>,
+    /// System colors for the active high-contrast theme.
+    pub high_contrast_colors: Option<HighContrastColors>,
 }
 
 impl Default for SystemAppearance {
@@ -38,6 +63,7 @@ impl Default for SystemAppearance {
             high_contrast: false,
             animations_enabled: true,
             accent: None,
+            high_contrast_colors: None,
         }
     }
 }
@@ -49,11 +75,17 @@ impl Default for SystemAppearance {
 /// audio path, e.g. at startup and when the window appearance changes.
 pub fn read_system_appearance() -> SystemAppearance {
     let defaults = SystemAppearance::default();
+    let high_contrast = high_contrast().unwrap_or(defaults.high_contrast);
 
     SystemAppearance {
-        high_contrast: high_contrast().unwrap_or(defaults.high_contrast),
+        high_contrast,
         animations_enabled: animations_enabled().unwrap_or(defaults.animations_enabled),
         accent: accent_color(),
+        high_contrast_colors: if high_contrast {
+            high_contrast_colors()
+        } else {
+            None
+        },
     }
 }
 
@@ -66,6 +98,17 @@ pub const fn rgb_from_argb(argb: u32) -> Rgb {
         r: ((argb >> 16) & 0xff) as u8,
         g: ((argb >> 8) & 0xff) as u8,
         b: (argb & 0xff) as u8,
+    }
+}
+
+/// Converts a Win32 `COLORREF` into an opaque sRGB color.
+///
+/// `COLORREF` is stored as `0x00BBGGRR`, the opposite byte order from ARGB.
+pub const fn rgb_from_colorref(colorref: u32) -> Rgb {
+    Rgb {
+        r: (colorref & 0xff) as u8,
+        g: ((colorref >> 8) & 0xff) as u8,
+        b: ((colorref >> 16) & 0xff) as u8,
     }
 }
 
@@ -141,8 +184,50 @@ fn accent_color() -> Option<Rgb> {
     Some(rgb_from_argb(argb))
 }
 
+#[cfg(windows)]
+fn high_contrast_colors() -> Option<HighContrastColors> {
+    use windows::Win32::Graphics::Gdi::{
+        COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_HOTLIGHT, COLOR_WINDOW,
+        COLOR_WINDOWTEXT, GetSysColor,
+    };
+
+    fn sys_color(index: windows::Win32::Graphics::Gdi::SYS_COLOR_INDEX) -> Rgb {
+        // SAFETY: `GetSysColor` only reads the current system color table.
+        rgb_from_colorref(unsafe { GetSysColor(index) })
+    }
+
+    let background = sys_color(COLOR_WINDOW);
+    let text = sys_color(COLOR_WINDOWTEXT);
+    let highlight = sys_color(COLOR_HIGHLIGHT);
+    let hotlight = sys_color(COLOR_HOTLIGHT);
+    // `COLOR_HOTLIGHT` is zero on themes that do not define a link color.
+    let accent = if hotlight == Rgb::new(0, 0, 0) {
+        highlight
+    } else {
+        hotlight
+    };
+
+    Some(HighContrastColors {
+        background,
+        surface: background,
+        text,
+        muted: {
+            let muted = sys_color(COLOR_GRAYTEXT);
+            if muted == background { text } else { muted }
+        },
+        highlight,
+        highlight_text: sys_color(COLOR_HIGHLIGHTTEXT),
+        accent,
+    })
+}
+
 #[cfg(not(windows))]
 fn high_contrast() -> Option<bool> {
+    None
+}
+
+#[cfg(not(windows))]
+fn high_contrast_colors() -> Option<HighContrastColors> {
     None
 }
 
@@ -158,7 +243,7 @@ fn accent_color() -> Option<Rgb> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Rgb, SystemAppearance, rgb_from_argb};
+    use super::{Rgb, SystemAppearance, rgb_from_argb, rgb_from_colorref};
 
     #[test]
     fn argb_conversion_drops_alpha_and_keeps_channel_order() {
@@ -168,10 +253,19 @@ mod tests {
     }
 
     #[test]
+    fn colorref_conversion_reverses_the_byte_order() {
+        // COLORREF red is 0x000000FF; blue is 0x00FF0000.
+        assert_eq!(rgb_from_colorref(0x0000_00ff), Rgb::new(0xff, 0, 0));
+        assert_eq!(rgb_from_colorref(0x00ff_0000), Rgb::new(0, 0, 0xff));
+        assert_eq!(rgb_from_colorref(0x001a_63d8), Rgb::new(0xd8, 0x63, 0x1a));
+    }
+
+    #[test]
     fn defaults_favour_animations_and_no_high_contrast() {
         let defaults = SystemAppearance::default();
         assert!(!defaults.high_contrast);
         assert!(defaults.animations_enabled);
         assert!(defaults.accent.is_none());
+        assert!(defaults.high_contrast_colors.is_none());
     }
 }

@@ -6,18 +6,18 @@
 use gpui::prelude::*;
 use gpui::{Div, Rgba, SharedString, div};
 
-use crate::theme::{Theme, space, text};
+use crate::theme::{Radius, RadiusExt, Theme, space, text};
 use crate::ui::status::Tone;
 
 /// A pill label such as `DEFAULT` or `UNPLUGGED`.
 pub fn badge(theme: &Theme, label: impl Into<SharedString>, tone: Tone) -> Div {
     let colors = theme.colors;
-    let background: Rgba = match tone {
-        Tone::Neutral => colors.surface_hover,
-        Tone::Accent | Tone::Loading => colors.accent_subtle,
-        Tone::Success => colors.success_subtle,
-        Tone::Warning => colors.warning_subtle,
-        Tone::Danger => colors.danger_subtle,
+    let (background, foreground): (Rgba, Rgba) = match tone {
+        Tone::Neutral => (colors.surface_hover, colors.text_muted),
+        Tone::Accent | Tone::Loading => (colors.accent_subtle, colors.on_accent_subtle),
+        Tone::Success => (colors.success_subtle, colors.success),
+        Tone::Warning => (colors.warning_subtle, colors.warning),
+        Tone::Danger => (colors.danger_subtle, colors.danger),
     };
 
     div()
@@ -26,9 +26,9 @@ pub fn badge(theme: &Theme, label: impl Into<SharedString>, tone: Tone) -> Div {
         .items_center()
         .px(space::MD)
         .py(space::XXS)
-        .rounded_full()
+        .radius(Radius::Full)
         .bg(background)
-        .text_color(tone.color(theme))
+        .text_color(foreground)
         .text_size(text::XS)
         .whitespace_nowrap()
         .child(label.into())

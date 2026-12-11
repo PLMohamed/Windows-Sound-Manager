@@ -12,8 +12,12 @@ use gpui::{
     App, Div, FocusHandle, FontWeight, KeyDownEvent, Pixels, SharedString, Stateful, Window, div,
 };
 
-use crate::theme::{Theme, control, space, text};
-use crate::ui::{is_activation, tooltip};
+use crate::theme::{Radius, RadiusExt, Theme, control, space, text};
+use crate::ui::{
+    is_activation,
+    status::{self, Tone},
+    tooltip,
+};
 
 /// Visual weight of a button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,8 +28,6 @@ pub enum Variant {
     Secondary,
     /// Low-emphasis actions inside toolbars and rows.
     Ghost,
-    /// Actions that destroy or interrupt. Never filled, never primary.
-    Danger,
 }
 
 /// Control height, following the density scale.
@@ -52,10 +54,8 @@ type PressHandler = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct Button {
     id: SharedString,
     label: SharedString,
-    square: bool,
     variant: Variant,
     size: Size,
-    disabled: bool,
     loading: bool,
     focus: Option<FocusHandle>,
     tooltip: Option<SharedString>,
@@ -68,22 +68,12 @@ impl Button {
         Self {
             id: id.into(),
             label: label.into(),
-            square: false,
             variant: Variant::Secondary,
             size: Size::Sm,
-            disabled: false,
             loading: false,
             focus: None,
             tooltip: None,
             on_press: None,
-        }
-    }
-
-    /// A square, glyph-only button. The glyph is a short text symbol.
-    pub fn icon(id: impl Into<SharedString>, glyph: impl Into<SharedString>) -> Self {
-        Self {
-            square: true,
-            ..Self::new(id, glyph)
         }
     }
 
@@ -97,14 +87,7 @@ impl Button {
         self
     }
 
-    /// Disables hover, press, focus and keyboard activation, and mutes the
-    /// label. The button stays in the layout so nothing jumps.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Appends a progress ellipsis and disables the button while work runs.
+    /// Appends a progress indicator and disables the button while work runs.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
@@ -132,8 +115,10 @@ impl Button {
     pub fn render(self, theme: &Theme) -> Stateful<Div> {
         let colors = theme.colors;
         let (height, padding, font_size) = self.size.metrics();
-        let disabled = self.disabled || self.loading;
-        let label = self.label_with_state();
+        let disabled = self.loading;
+        let loading = self.loading;
+        let loading_id = SharedString::from(format!("{}-loading", self.id));
+        let label = self.label;
 
         let mut element = div()
             .id(self.id.clone())
@@ -142,28 +127,29 @@ impl Button {
             .justify_center()
             .gap(space::SM)
             .h(height)
-            .rounded_md()
+            .radius(Radius::Md)
             .border_1()
             .text_size(font_size)
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap();
 
-        element = if self.square {
-            element.w(height)
-        } else {
-            element.px(padding)
-        };
+        element = element.px(padding);
 
         if disabled {
-            return element
+            element = element
                 .bg(if self.variant == Variant::Primary {
                     colors.surface_active
                 } else {
                     colors.surface
                 })
                 .border_color(colors.border)
-                .text_color(colors.text_disabled)
-                .child(label);
+                .text_color(colors.text_disabled);
+
+            if loading {
+                element = element.child(status::dot(theme, Tone::Loading, loading_id));
+            }
+
+            return element.child(label);
         }
 
         element = match self.variant {
@@ -179,17 +165,12 @@ impl Button {
                 .bg(colors.surface)
                 .border_color(colors.surface)
                 .text_color(colors.text_muted),
-            Variant::Danger => element
-                .bg(colors.surface)
-                .border_color(colors.danger)
-                .text_color(colors.danger),
         };
 
         let hover = match self.variant {
             Variant::Primary => (colors.accent_hover, colors.accent_hover),
             Variant::Secondary => (colors.surface_hover, colors.border_strong),
             Variant::Ghost => (colors.surface_hover, colors.surface_hover),
-            Variant::Danger => (colors.danger_subtle, colors.danger),
         };
         let pressed = match self.variant {
             Variant::Primary => colors.accent_pressed,
@@ -226,14 +207,6 @@ impl Button {
 
         element.child(label)
     }
-
-    fn label_with_state(&self) -> SharedString {
-        if self.loading {
-            SharedString::from(format!("{}…", self.label))
-        } else {
-            self.label.clone()
-        }
-    }
 }
 
 /// Shorthand for a text button.
@@ -243,9 +216,4 @@ pub fn button(
     variant: Variant,
 ) -> Button {
     Button::new(id, label).variant(variant)
-}
-
-/// Shorthand for a glyph button.
-pub fn icon_button(id: impl Into<SharedString>, glyph: impl Into<SharedString>) -> Button {
-    Button::icon(id, glyph)
 }

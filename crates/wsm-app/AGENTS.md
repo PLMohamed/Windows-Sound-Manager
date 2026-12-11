@@ -34,7 +34,8 @@ the platform/audio/store crates.
 
 ## UI quality
 
-- Use the theme tokens in `src/theme.rs`; no hard-coded colors.
+- Use the design system in `src/theme/` and `src/ui/`, and follow
+  `UI_GUIDELINES.md`; no hard-coded colors, sizes, durations or radii.
 - Provide loading, empty, error, disabled, and focus/hover states.
 - Keep layouts usable at the minimum window size and with many devices/apps.
 - Preserve keyboard reachability and visible focus; drag-and-drop always has a

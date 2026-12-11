@@ -16,7 +16,7 @@ pub mod worker;
 mod policy;
 mod shell;
 
-pub use appearance::{Rgb, SystemAppearance, read_system_appearance};
+pub use appearance::{HighContrastColors, Rgb, SystemAppearance, read_system_appearance};
 
 pub use devices::{DeviceControl, DeviceProvider, EndpointLevel, stable_device_id};
 pub use error::PlatformError;

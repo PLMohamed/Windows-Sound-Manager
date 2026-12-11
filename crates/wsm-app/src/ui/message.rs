@@ -9,7 +9,7 @@
 use gpui::prelude::*;
 use gpui::{Animation, AnimationExt, AnyElement, Div, ElementId, FontWeight, SharedString, div};
 
-use crate::theme::{Theme, duration, space, text};
+use crate::theme::{Radius, RadiusExt, Theme, duration, space, text};
 use crate::ui::status::{self, Tone};
 
 /// The kind of message decides both tone and dot behavior.
@@ -49,7 +49,7 @@ pub fn message(
         .flex()
         .flex_col()
         .gap(space::SM)
-        .rounded_lg()
+        .radius(Radius::Lg)
         .border_1()
         .border_color(if kind == Kind::Error {
             colors.danger

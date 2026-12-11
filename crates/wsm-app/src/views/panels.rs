@@ -1,80 +1,50 @@
-//! Placeholder content for each workspace section.
+//! Placeholder content for workspace sections that are not built yet.
 //!
-//! These are deliberately honest: the foundation shell describes what the
-//! feature will do and which phase implements it. Real data arrives in the
-//! roadmap phases that follow.
+//! These pages are honest about being unavailable without exposing internal
+//! roadmap bookkeeping. The page header comes from the shell, so a placeholder
+//! never stacks a second title on top of it.
 
 use gpui::prelude::*;
-use gpui::{Div, SharedString, div, px};
+use gpui::{Div, SharedString, div};
 
-use crate::theme::{Theme, space, text};
+use crate::theme::{Radius, RadiusExt, Theme, size, space, text};
 use crate::ui::{self, MessageKind};
 use crate::views::root::Section;
 
 pub fn panel(theme: Theme, section: Section) -> Div {
-    let (kicker, title, description, items) = match section {
-        Section::Devices => (
-            "DEVICE MANAGEMENT",
-            "Every output in one place",
-            "Speakers, headphones, headsets, Bluetooth devices, HDMI receivers, and virtual endpoints will appear here with live state, default-device markers, and independent volume control.",
-            &[
-                "Enumerate WASAPI render and capture endpoints with stable IDs.",
-                "React to device arrival, removal, state, and default-device changes.",
-                "Show capabilities, current format, and volume/mute controls.",
-                "Phase 1 delivers the production device list and controls.",
-            ][..],
-        ),
-        Section::Applications => (
-            "APPLICATION MANAGEMENT",
-            "Know what is making sound",
-            "Applications producing audio are discovered from their Windows audio sessions. Each application gets a stable identity, an icon, and controls for its own volume and mute state.",
-            &[
-                "Enumerate sessions on every render endpoint.",
-                "Map processes to friendly names, executables, and packaged app identities.",
-                "Track session lifecycle events without polling the UI.",
-                "Phase 2 delivers the application list and session controls.",
-            ][..],
-        ),
-        Section::Routing => (
-            "AUDIO ROUTING",
-            "One source, many destinations",
-            "Routing will let you drag an application onto one or more devices. The engine captures the application once and fans the audio out without asking Windows to choose a single endpoint.",
-            &[
-                "Model routes as application-to-device edges with independent settings.",
-                "Apply routing changes atomically through the engine reconciliation loop.",
-                "Mute the original session while routed to avoid double playback.",
-                "Phase 4 delivers the routing workspace and persistence.",
-            ][..],
-        ),
-        Section::Mixer => (
-            "AUDIO MIXING",
-            "Independent control for every connection",
-            "Each application-to-device route has its own gain, mute, and level meter. Two devices fed by the same application can have completely different levels.",
-            &[
-                "Per-route gain and mute with click-free ramps.",
-                "Peak and RMS meters on the audio thread, sampled by the UI.",
-                "Soft limiting and clip protection before the device render client.",
-                "Phase 5 delivers the mixer and metering.",
-            ][..],
-        ),
-        Section::Settings => (
-            "SETTINGS",
-            "Make it behave like your machine",
-            "Settings will cover startup, buffer size, themes, profiles, diagnostics, and recovery behaviour.",
-            &[
-                "Start with Windows and optionally minimize to the tray.",
-                "Buffer and latency preferences with safe defaults.",
-                "Profile import/export and auto-apply rules.",
-                "Phase 6 and 7 deliver automation, theming, and diagnostics.",
-            ][..],
-        ),
+    let items: &[&str] = match section {
+        Section::Devices => &[
+            "List every render and capture endpoint with stable identities.",
+            "React to device arrival, removal, state, and default-device changes.",
+            "Show capabilities, current format, and volume/mute controls.",
+        ],
+        Section::Applications => &[
+            "Find applications that are producing audio.",
+            "Show friendly names, executables, and packaged app identities.",
+            "Track session lifecycle without polling the interface.",
+        ],
+        Section::Routing => &[
+            "Send one application to one or more devices at the same time.",
+            "Apply routing changes atomically through the engine.",
+            "Avoid double playback while an application is routed.",
+        ],
+        Section::Mixer => &[
+            "Give every application-to-device route its own gain and mute.",
+            "Show peak and RMS levels for each route.",
+            "Protect the output from clipping before it reaches the device.",
+        ],
+        Section::Settings => &[
+            "Start with Windows and optionally minimize to the tray.",
+            "Choose buffer and latency preferences with safe defaults.",
+            "Import and export profiles, and run diagnostics.",
+        ],
     };
 
     let body = ui::message(
         &theme,
         MessageKind::Planned,
-        "PLANNED",
-        "This section is scaffolding on purpose. The shell, tokens, and states are real; the feature lands in its roadmap phase.",
+        "Not available yet",
+        "This section is designed but not built yet. Nothing here changes your audio.",
     )
     .child(
         div()
@@ -88,10 +58,10 @@ pub fn panel(theme: Theme, section: Section) -> Div {
                     .gap(space::MD)
                     .child(
                         div()
-                            .mt(px(6.0))
+                            .mt(space::SM)
                             .flex_none()
-                            .size(px(5.0))
-                            .rounded_full()
+                            .size(size::BULLET)
+                            .radius(Radius::Full)
                             .bg(theme.colors.accent),
                     )
                     .child(
@@ -107,6 +77,10 @@ pub fn panel(theme: Theme, section: Section) -> Div {
         .flex()
         .flex_col()
         .gap(space::XXL)
-        .child(ui::page_header(&theme, kicker, title, description))
+        .child(
+            ui::section_header("Planned capabilities")
+                .description("What this workspace will include when it ships.")
+                .render(&theme),
+        )
         .child(body)
 }

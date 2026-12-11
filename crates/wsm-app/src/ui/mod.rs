@@ -12,16 +12,18 @@ pub mod card;
 pub mod focus;
 pub mod message;
 pub mod section_header;
+pub mod slider;
 pub mod status;
 pub mod toolbar;
 pub mod tooltip;
 
 pub use badge::badge;
-pub use button::{Size as ButtonSize, Variant as ButtonVariant, button, icon_button};
+pub use button::{Size as ButtonSize, Variant as ButtonVariant, button};
 pub use card::card;
 pub use focus::FocusBank;
 pub use message::{Kind as MessageKind, message};
 pub use section_header::{page_header, section_header};
+pub use slider::slider;
 pub use status::{Tone as StatusTone, status};
 pub use toolbar::toolbar;
 

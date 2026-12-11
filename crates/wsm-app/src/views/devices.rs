@@ -1,12 +1,12 @@
-//! Live render-endpoint list for Phase 1 device management.
+//! Live render-endpoint list for device management.
 
 use gpui::prelude::*;
-use gpui::{App, Div, Entity, SharedString, div, px};
-use wsm_core::{AudioDevice, DeviceDirection, DeviceKind, DeviceState};
+use gpui::{App, Div, Entity, KeyDownEvent, SharedString, div};
+use wsm_core::{AudioDevice, DeviceDirection, DeviceId, DeviceKind, DeviceState};
 
-use crate::controller::{DeviceController, PlatformStatus};
-use crate::theme::{Theme, space, text};
-use crate::ui::{self, ButtonVariant, FocusBank, MessageKind, StatusTone};
+use crate::controller::DeviceController;
+use crate::theme::{Radius, RadiusExt, Theme, control, layout, space, text};
+use crate::ui::{self, ButtonVariant, FocusBank, MessageKind};
 
 pub fn panel(
     controller: &Entity<DeviceController>,
@@ -33,7 +33,7 @@ pub fn panel(
             &theme,
             MessageKind::Loading,
             "Scanning audio endpoints",
-            "Enumerating Windows render and capture devices. This is the live list, not a placeholder.",
+            "Enumerating Windows render and capture devices.",
         ));
     } else if render.is_empty() && capture.is_empty() {
         content = content.child(ui::message(
@@ -78,11 +78,6 @@ fn toolbar(
     cx: &App,
 ) -> Div {
     let colors = theme.colors;
-    let (tone, status_label) = match state.status() {
-        PlatformStatus::Starting => (StatusTone::Loading, "Platform starting"),
-        PlatformStatus::Connected => (StatusTone::Success, "Platform connected"),
-        PlatformStatus::Error(_) => (StatusTone::Danger, "Platform error"),
-    };
     let count = state.devices().len();
 
     let settings = ui::button("sound-settings", "Sound settings", ButtonVariant::Secondary)
@@ -105,20 +100,12 @@ fn toolbar(
     ui::toolbar()
         .child(
             div()
-                .flex()
-                .items_center()
-                .gap(space::MD)
-                .child(ui::status(&theme, tone, "devices-platform", status_label))
-                .child(div().text_color(colors.border_strong).child("·"))
-                .child(
-                    div()
-                        .text_size(text::XS)
-                        .text_color(colors.text_muted)
-                        .child(SharedString::from(format!(
-                            "{count} endpoint{}",
-                            if count == 1 { "" } else { "s" }
-                        ))),
-                ),
+                .text_size(text::XS)
+                .text_color(colors.text_muted)
+                .child(SharedString::from(format!(
+                    "{count} endpoint{}",
+                    if count == 1 { "" } else { "s" }
+                ))),
         )
         .child(
             div()
@@ -137,7 +124,8 @@ fn error_banner(
     focus: &mut FocusBank,
     cx: &App,
 ) -> Div {
-    let retry = ui::button("retry-platform", "Retry", ButtonVariant::Danger)
+    // Retry is a normal recovery action, not a destructive one.
+    let retry = ui::button("retry-platform", "Retry", ButtonVariant::Secondary)
         .size(ui::ButtonSize::Sm)
         .focus(focus.handle("retry-platform", cx))
         .on_press({
@@ -193,15 +181,16 @@ fn device_row(
 
     let mut badges = Vec::new();
     if default {
-        badges.push(ui::badge(&theme, "DEFAULT", StatusTone::Accent).into_any_element());
+        badges.push(ui::badge(&theme, "DEFAULT", ui::StatusTone::Accent).into_any_element());
     }
     if device.state != DeviceState::Active {
         badges.push(
-            ui::badge(&theme, state_label(device.state), StatusTone::Warning).into_any_element(),
+            ui::badge(&theme, state_label(device.state), ui::StatusTone::Warning)
+                .into_any_element(),
         );
     }
     if device.muted.is_muted() {
-        badges.push(ui::badge(&theme, "MUTED", StatusTone::Danger).into_any_element());
+        badges.push(ui::badge(&theme, "MUTED", ui::StatusTone::Danger).into_any_element());
     }
 
     let meta = if available {
@@ -224,6 +213,8 @@ fn device_row(
             .child("Reconnect or enable this endpoint in Windows to control it.")
     };
 
+    // The accent border repeats the DEFAULT badge, which is the primary
+    // signal. The border never carries the meaning by itself.
     ui::card(&theme)
         .gap(space::LG)
         .border_color(if default {
@@ -241,25 +232,37 @@ fn device_row(
                     div()
                         .flex()
                         .flex_col()
+                        .flex_1()
+                        .min_w(space::ZERO)
                         .gap(space::XXS)
                         .child(
                             div()
+                                .truncate()
                                 .text_size(text::LG)
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .child(SharedString::from(device.name.clone())),
                         )
                         .child(
                             div()
+                                .truncate()
                                 .text_size(text::XS)
                                 .text_color(colors.text_muted)
                                 .child(SharedString::from(meta)),
                         ),
                 )
-                .children(badges),
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .flex_none()
+                        .gap(space::XS)
+                        .children(badges),
+                ),
         )
         .child(controls)
 }
 
+/// Mute, a continuous slider, and an editable percentage.
 fn active_controls(
     theme: Theme,
     device: &AudioDevice,
@@ -270,9 +273,8 @@ fn active_controls(
     let colors = theme.colors;
     let id = device.id;
     let muted = device.muted.is_muted();
-    let percent = (device.volume.value() * 100.0).round() as i32;
-    let at_min = device.volume.value() <= 0.0;
-    let at_max = device.volume.value() >= 1.0;
+    let value = device.volume.value();
+    let percent = (value * 100.0).round() as i32;
 
     let mute = ui::button(
         format!("toggle-mute-{id}"),
@@ -286,47 +288,60 @@ fn active_controls(
         move |_, cx| controller.update(cx, |controller, cx| controller.toggle_mute(id, cx))
     });
 
-    let down = ui::icon_button(format!("volume-down-{id}"), "−")
-        .size(ui::ButtonSize::Xs)
-        .disabled(at_min)
-        .tooltip("Decrease volume")
-        .focus(focus.handle(format!("volume-down-{id}"), cx))
-        .on_press({
-            let controller = controller.clone();
-            move |_, cx| {
-                controller.update(cx, |controller, cx| controller.step_volume(id, -1.0, cx))
-            }
-        });
+    let slider = volume_slider(theme, device, controller, focus, cx);
 
-    let up = ui::icon_button(format!("volume-up-{id}"), "+")
-        .size(ui::ButtonSize::Xs)
-        .disabled(at_max)
-        .tooltip("Increase volume")
-        .focus(focus.handle(format!("volume-up-{id}"), cx))
-        .on_press({
-            let controller = controller.clone();
-            move |_, cx| controller.update(cx, |controller, cx| controller.step_volume(id, 1.0, cx))
-        });
+    let value_handle = focus.handle(format!("volume-value-{id}"), cx);
+    let editing = controller
+        .read(cx)
+        .volume_edit_text(id)
+        .map(|text| SharedString::from(text.to_owned()));
+    let display = editing
+        .clone()
+        .map(|text| SharedString::from(format!("{text}%")))
+        .unwrap_or_else(|| SharedString::from(format!("{percent}%")));
+
+    let editing_now = editing.is_some();
+    let value_controller = controller.clone();
+    let click_handle = value_handle.clone();
+    let value_control = div()
+        .id(SharedString::from(format!("volume-value-{id}")))
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(control::XS)
+        .w(layout::NUMERIC_WIDTH)
+        .radius(Radius::Md)
+        .border_1()
+        .border_color(if editing_now {
+            colors.border_focus
+        } else {
+            colors.border_strong
+        })
+        .bg(colors.surface)
+        .text_size(text::XS)
+        .text_color(if muted {
+            colors.text_muted
+        } else {
+            colors.text
+        })
+        .cursor_pointer()
+        .track_focus(&value_handle)
+        .hover(move |style| style.border_color(colors.border_focus))
+        .focus(move |style| style.shadow(theme.focus_ring()))
+        .on_click(move |_, window, cx| {
+            window.focus(&click_handle);
+            value_controller.update(cx, |controller, cx| controller.begin_volume_edit(id, cx));
+        })
+        .on_key_down(volume_key_handler(id, controller.clone()))
+        .child(display);
 
     let mut controls = div()
         .flex()
         .items_center()
         .gap(space::MD)
         .child(mute.render(&theme))
-        .child(down.render(&theme))
-        .child(
-            div()
-                .w(px(48.0))
-                .text_right()
-                .text_size(text::XS)
-                .text_color(if muted {
-                    colors.text_muted
-                } else {
-                    colors.text
-                })
-                .child(SharedString::from(format!("{percent}%"))),
-        )
-        .child(up.render(&theme));
+        .child(slider)
+        .child(value_control);
 
     if device.direction == DeviceDirection::Render && !device.is_default {
         controls = controls.child(
@@ -336,6 +351,7 @@ fn active_controls(
                 ButtonVariant::Secondary,
             )
             .size(ui::ButtonSize::Xs)
+            .tooltip("Set as the system default output device")
             .focus(focus.handle(format!("set-default-{id}"), cx))
             .on_press({
                 let controller = controller.clone();
@@ -346,6 +362,81 @@ fn active_controls(
     }
 
     controls
+}
+
+fn volume_slider(
+    theme: Theme,
+    device: &AudioDevice,
+    controller: &Entity<DeviceController>,
+    focus: &mut FocusBank,
+    cx: &App,
+) -> Div {
+    let id = device.id;
+    let controller = controller.clone();
+    let slider = ui::slider(format!("volume-slider-{id}"), device.volume.value())
+        .focus(focus.handle(format!("volume-slider-{id}"), cx))
+        .on_change(move |value, _, cx| {
+            controller.update(cx, |controller, cx| controller.set_volume(id, value, cx))
+        })
+        .render(&theme);
+
+    div().flex_1().min_w(layout::SLIDER_MIN_WIDTH).child(slider)
+}
+
+fn volume_key_handler(
+    id: DeviceId,
+    controller: Entity<DeviceController>,
+) -> impl Fn(&KeyDownEvent, &mut gpui::Window, &mut App) + 'static {
+    move |event, _window, cx| {
+        let key = event.keystroke.key.as_str();
+        let editing = controller.read(cx).volume_edit_text(id).is_some();
+
+        if !editing {
+            match key {
+                "enter" | "space" | " " => {
+                    controller.update(cx, |controller, cx| controller.begin_volume_edit(id, cx));
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => {}
+            }
+        }
+
+        if let Some(digit) = key.chars().next().filter(|_| key.len() == 1)
+            && digit.is_ascii_digit()
+        {
+            controller.update(cx, |controller, cx| {
+                if controller.volume_edit_text(id).is_some() {
+                    controller.push_volume_digit(id, digit, cx);
+                } else {
+                    controller.start_volume_edit_with_digit(id, digit, cx);
+                }
+            });
+            cx.stop_propagation();
+            return;
+        }
+
+        match key {
+            "backspace" => {
+                controller.update(cx, |controller, cx| controller.backspace_volume(id, cx));
+                cx.stop_propagation();
+            }
+            "enter" => {
+                controller.update(cx, |controller, cx| controller.commit_volume_edit(id, cx));
+                cx.stop_propagation();
+            }
+            "escape" => {
+                controller.update(cx, |controller, cx| controller.cancel_volume_edit(cx));
+                cx.stop_propagation();
+            }
+            // Commit before the focus moves on, then let the window-level Tab
+            // handler continue and advance focus normally.
+            "tab" => {
+                controller.update(cx, |controller, cx| controller.commit_volume_edit(id, cx));
+            }
+            _ => {}
+        }
+    }
 }
 
 fn kind_label(kind: DeviceKind) -> &'static str {

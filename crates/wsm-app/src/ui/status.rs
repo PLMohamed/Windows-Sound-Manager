@@ -4,9 +4,10 @@
 //! and the loading tone also changes shape through motion rather than hue.
 
 use gpui::prelude::*;
-use gpui::{Animation, AnimationExt, AnyElement, Div, ElementId, Rgba, SharedString, div, px};
+use gpui::{Animation, AnimationExt, AnyElement, Div, ElementId, Rgba, SharedString, div};
 
-use crate::theme::{Theme, duration, space, text};
+use crate::theme::tokens::radius::{Radius, RadiusExt};
+use crate::theme::{Theme, duration, size, space, text};
 
 /// Meaning of a status line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,21 +37,23 @@ impl Tone {
     }
 }
 
-/// A 7px dot. `id` keeps the loading animation stable across frames, so it
+/// A 6px dot. `id` keeps the loading animation stable across frames, so it
 /// must be unique per rendered dot.
 pub fn dot(theme: &Theme, tone: Tone, id: impl Into<SharedString>) -> AnyElement {
     let dot = div()
         .flex_none()
-        .size(px(7.0))
-        .rounded_full()
+        .size(size::DOT)
+        .radius(Radius::Full)
         .bg(tone.color(theme));
 
-    match (tone, theme.transition(duration::FAST)) {
-        (Tone::Loading, Some(duration)) => dot
+    match (tone, theme.transition(duration::PULSE)) {
+        (Tone::Loading, Some(pulse)) => dot
             .with_animation(
                 ElementId::Name(id.into()),
-                Animation::new(duration).repeat(),
-                |element, delta| element.opacity(0.35 + 0.65 * delta),
+                Animation::new(pulse)
+                    .repeat()
+                    .with_easing(gpui::ease_in_out),
+                |element, delta| element.opacity(0.4 + 0.6 * delta),
             )
             .into_any_element(),
         _ => dot.into_any_element(),

@@ -15,7 +15,8 @@ mod palette;
 pub mod tokens;
 
 pub use palette::Colors;
-pub use tokens::{Motion, control, duration, layout, space, text};
+pub use tokens::radius::{Radius, RadiusExt};
+pub use tokens::{Motion, control, duration, layout, size, space, text};
 
 use gpui::{BoxShadow, Global, WindowAppearance, point, px};
 use wsm_platform::SystemAppearance;
@@ -58,7 +59,7 @@ impl Theme {
         let mode = Mode::from_appearance(appearance, system);
 
         Self {
-            colors: Colors::for_mode(mode, system.accent),
+            colors: Colors::for_mode(mode, system.accent, system.high_contrast_colors),
             motion: Motion {
                 enabled: system.animations_enabled,
             },

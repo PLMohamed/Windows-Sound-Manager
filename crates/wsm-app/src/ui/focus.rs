@@ -31,7 +31,10 @@ impl FocusBank {
             return handle.clone();
         }
 
-        let handle = app.focus_handle();
+        // `track_focus` only makes an element focusable; it does not put it in
+        // the Tab order. Handles created here are real controls, so they are
+        // always tab stops. Insertion order breaks ties inside one tab index.
+        let handle = app.focus_handle().tab_stop(true).tab_index(0);
         self.handles.insert(id, handle.clone());
         handle
     }

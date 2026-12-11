@@ -6,7 +6,7 @@
 use gpui::prelude::*;
 use gpui::{Div, div};
 
-use crate::theme::{Theme, space};
+use crate::theme::{Radius, RadiusExt, Theme, space};
 
 /// A bordered surface with default padding. Callers refine padding or gap.
 pub fn card(theme: &Theme) -> Div {
@@ -15,7 +15,7 @@ pub fn card(theme: &Theme) -> Div {
     div()
         .flex()
         .flex_col()
-        .rounded_lg()
+        .radius(Radius::Lg)
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface)

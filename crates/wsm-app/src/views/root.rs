@@ -2,12 +2,12 @@
 
 use gpui::prelude::*;
 use gpui::{
-    Context, Div, Entity, FocusHandle, IntoElement, KeyDownEvent, Render, SharedString, Stateful,
-    Subscription, Window, div, px,
+    Context, DispatchPhase, Div, Entity, FocusHandle, IntoElement, KeyDownEvent, Render,
+    SharedString, Stateful, Subscription, Window, div,
 };
 
 use crate::controller::{DeviceController, PlatformStatus};
-use crate::theme::{self, Theme};
+use crate::theme::{self, RadiusExt, Theme, size};
 use crate::ui::{self, FocusBank, StatusTone};
 use crate::views::{devices, panels};
 use wsm_platform::SystemAppearance;
@@ -100,7 +100,21 @@ impl RootView {
 }
 
 impl Render for RootView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // GPUI 0.2.2 does not bind Tab itself. Listen at the window so Tab
+        // works even before anything has received focus.
+        window.on_key_event(|event: &KeyDownEvent, phase, window, _cx| {
+            if phase != DispatchPhase::Bubble || event.keystroke.key.as_str() != "tab" {
+                return;
+            }
+
+            if event.keystroke.modifiers.shift {
+                window.focus_prev();
+            } else {
+                window.focus_next();
+            }
+        });
+
         let active = self.active;
         let theme = self.theme;
         let sidebar = sidebar(theme, active, &mut self.focus, cx);
@@ -124,7 +138,7 @@ impl Render for RootView {
                         div()
                             .id("section-content")
                             .flex_1()
-                            .min_h(px(0.0))
+                            .min_h(theme::space::ZERO)
                             .overflow_y_scroll()
                             .p(theme::space::XXXL)
                             .child(match active {
@@ -180,10 +194,10 @@ fn sidebar(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .size(px(34.0))
-                        .rounded_lg()
+                        .size(size::BRAND)
+                        .radius(theme::Radius::Lg)
                         .bg(colors.accent_subtle)
-                        .text_color(colors.accent_text)
+                        .text_color(colors.on_accent_subtle)
                         .text_size(theme::text::XS)
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child("WSM"),
@@ -208,12 +222,6 @@ fn sidebar(
         )
         .children(nav)
         .child(div().flex_1())
-        .child(ui::card(&theme).p(theme::space::LG).child(ui::status(
-            &theme,
-            StatusTone::Warning,
-            "sidebar-engine",
-            "Engine disconnected",
-        )))
 }
 
 fn nav_item(
@@ -229,7 +237,7 @@ fn nav_item(
         (
             colors.accent_subtle,
             colors.accent_subtle,
-            colors.text,
+            colors.on_accent_subtle,
             colors.accent,
         )
     } else {
@@ -248,7 +256,7 @@ fn nav_item(
         .gap(theme::space::MD)
         .px(theme::space::LG)
         .py(theme::space::MD)
-        .rounded_md()
+        .radius(theme::Radius::Md)
         .border_1()
         .border_color(border)
         .bg(background)
@@ -256,11 +264,21 @@ fn nav_item(
         .text_color(foreground)
         .cursor_pointer()
         .track_focus(&focus)
-        .hover(|style| {
-            style
-                .bg(colors.surface_hover)
-                .border_color(colors.surface_hover)
-                .text_color(colors.text)
+        .hover(move |style| {
+            if selected {
+                // Hover must not erase selection. Keep the selected wash and
+                // strengthen its border instead of switching to the neutral
+                // hover surface.
+                style
+                    .bg(colors.accent_subtle)
+                    .border_color(colors.accent)
+                    .text_color(colors.on_accent_subtle)
+            } else {
+                style
+                    .bg(colors.surface_hover)
+                    .border_color(colors.surface_hover)
+                    .text_color(colors.text)
+            }
         })
         .focus(move |style| style.shadow(theme.focus_ring()))
         .on_click(cx.listener(move |this, _, _, cx| {
@@ -278,7 +296,13 @@ fn nav_item(
                 cx.stop_propagation();
             }
         }))
-        .child(div().flex_none().size(px(6.0)).rounded_full().bg(dot))
+        .child(
+            div()
+                .flex_none()
+                .size(size::DOT)
+                .radius(theme::Radius::Full)
+                .bg(dot),
+        )
         .child(section.label())
 }
 
@@ -286,31 +310,16 @@ fn header(theme: Theme, active: Section) -> Div {
     let colors = theme.colors;
 
     div()
-        .flex()
-        .flex_col()
-        .gap(theme::space::XS)
         .px(theme::space::XXXL)
         .py(theme::space::XXL)
         .border_b_1()
         .border_color(colors.border)
-        .child(
-            div()
-                .text_size(theme::text::MICRO)
-                .text_color(colors.accent_text)
-                .child("WINDOWS SOUND MANAGER"),
-        )
-        .child(
-            div()
-                .text_size(theme::text::XL)
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(active.label()),
-        )
-        .child(
-            div()
-                .text_size(theme::text::SM)
-                .text_color(colors.text_muted)
-                .child(active.subtitle()),
-        )
+        .child(ui::page_header(
+            &theme,
+            "WINDOWS SOUND MANAGER",
+            active.label(),
+            active.subtitle(),
+        ))
 }
 
 fn status_bar(theme: Theme, controller: &DeviceController) -> Div {
@@ -331,14 +340,7 @@ fn status_bar(theme: Theme, controller: &DeviceController) -> Div {
         .border_color(colors.border)
         .text_size(theme::text::XS)
         .text_color(colors.text_muted)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(theme::space::XL)
-                .child(ui::status(&theme, tone, "status-bar-platform", label))
-                .child("Engine disconnected · no audio engine attached"),
-        )
+        .child(ui::status(&theme, tone, "status-bar-platform", label))
         .child(SharedString::from(format!(
             "v{}",
             env!("CARGO_PKG_VERSION")
