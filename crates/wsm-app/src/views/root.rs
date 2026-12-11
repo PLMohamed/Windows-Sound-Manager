@@ -2,8 +2,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    Context, DispatchPhase, Div, Entity, FocusHandle, IntoElement, KeyDownEvent, Render,
-    SharedString, Stateful, Subscription, Window, div,
+    Context, Div, Entity, FocusHandle, IntoElement, KeyDownEvent, Render, SharedString, Stateful,
+    Subscription, Window, div,
 };
 
 use crate::controller::{DeviceController, PlatformStatus};
@@ -100,21 +100,7 @@ impl RootView {
 }
 
 impl Render for RootView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // GPUI 0.2.2 does not bind Tab itself. Listen at the window so Tab
-        // works even before anything has received focus.
-        window.on_key_event(|event: &KeyDownEvent, phase, window, _cx| {
-            if phase != DispatchPhase::Bubble || event.keystroke.key.as_str() != "tab" {
-                return;
-            }
-
-            if event.keystroke.modifiers.shift {
-                window.focus_prev();
-            } else {
-                window.focus_next();
-            }
-        });
-
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let active = self.active;
         let theme = self.theme;
         let sidebar = sidebar(theme, active, &mut self.focus, cx);
@@ -126,6 +112,20 @@ impl Render for RootView {
             .size_full()
             .bg(theme.colors.background)
             .text_color(theme.colors.text)
+            .on_key_down(|event: &KeyDownEvent, window, _cx| {
+                // GPUI 0.2.2 does not bind Tab itself. A root handler sees the
+                // event even when nothing is focused, because key dispatch
+                // falls back to the root node.
+                if event.keystroke.key.as_str() != "tab" {
+                    return;
+                }
+
+                if event.keystroke.modifiers.shift {
+                    window.focus_prev();
+                } else {
+                    window.focus_next();
+                }
+            })
             .child(sidebar)
             .child(
                 div()

@@ -147,10 +147,10 @@ Rules:
 - Every interactive element registers a `FocusHandle` from `FocusBank`. The
   bank marks handles as tab stops; `track_focus` alone only makes an element
   focusable.
-- `RootView` listens for Tab and Shift+Tab at the window level and calls
-  `window.focus_next()` / `focus_prev()`. This works even before anything has
-  focus, and tab order follows render order: sidebar, content toolbar, rows,
-  status bar (non-interactive).
+- `RootView` listens for Tab and Shift+Tab on the root element and calls
+  `window.focus_next()` / `focus_prev()`. Key dispatch falls back to the root
+  when nothing is focused, so the first Tab works too. Tab order follows render
+  order: sidebar, content toolbar, rows, status bar (non-interactive).
 - Enter and Space activate buttons and nav items. Modified Space
   (Ctrl/Alt/Win/Fn) is left to shortcuts.
 - Sliders use the Windows keyboard contract: Left/Down and Right/Up change by
@@ -230,8 +230,8 @@ Guaranteed today:
 - Contrast: asserted in unit tests for built-in modes, system accents and both
   rest and pressed accent fills.
 - High contrast: honors the Windows system colors, including light themes.
-- Focus: visible ring on every keyboard-reachable control, with a Tab order wired
-  at the window level. The keyboard walk itself still needs a manual pass.
+- Focus: visible ring on every keyboard-reachable control, with a Tab order
+  wired on the root element. The keyboard walk itself still needs a manual pass.
 - Color is never the only signal: status lines pair a dot with text, badges
   carry words, the default device has a badge, meters must expose a number.
 - Reduced motion: honored through `Theme::transition`.
