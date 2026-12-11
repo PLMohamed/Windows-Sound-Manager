@@ -96,7 +96,27 @@ try {
     }
 
     $bitmap.Save($outputPath, [System.Drawing.Imaging.ImageFormat]::Png)
+
+    # A locked or headless desktop can produce a uniform (usually black) frame.
+    # Refuse to publish that as if it were a real screenshot.
+    $first = $bitmap.GetPixel(0, 0)
+    $uniform = $true
+    $stepX = [Math]::Max(1, [int]($width / 20))
+    $stepY = [Math]::Max(1, [int]($height / 20))
+    for ($x = 0; $x -lt $width -and $uniform; $x += $stepX) {
+        for ($y = 0; $y -lt $height; $y += $stepY) {
+            if ($bitmap.GetPixel($x, $y) -ne $first) {
+                $uniform = $false
+                break
+            }
+        }
+    }
     $bitmap.Dispose()
+
+    if ($uniform) {
+        Remove-Item -Force $outputPath
+        throw "The captured frame is a single color; the window did not paint on this runner."
+    }
 
     if (-not (Test-Path $outputPath)) {
         throw "The screenshot was not written to $outputPath."
