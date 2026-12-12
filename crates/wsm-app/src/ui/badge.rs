@@ -13,11 +13,11 @@ use crate::ui::status::Tone;
 pub fn badge(theme: &Theme, label: impl Into<SharedString>, tone: Tone) -> Div {
     let colors = theme.colors;
     let (background, foreground): (Rgba, Rgba) = match tone {
-        Tone::Neutral => (colors.surface_hover, colors.text_muted),
-        Tone::Accent | Tone::Loading => (colors.accent_subtle, colors.on_accent_subtle),
+        Tone::Neutral => (colors.accent, colors.muted_foreground),
+        Tone::Accent | Tone::Loading => (colors.accent, colors.accent_foreground),
         Tone::Success => (colors.success_subtle, colors.success),
         Tone::Warning => (colors.warning_subtle, colors.warning),
-        Tone::Danger => (colors.danger_subtle, colors.danger),
+        Tone::Danger => (colors.destructive_fill, colors.destructive),
     };
 
     div()

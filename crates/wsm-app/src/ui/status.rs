@@ -27,12 +27,12 @@ impl Tone {
         let colors = theme.colors;
 
         match self {
-            Self::Neutral => colors.text_muted,
-            Self::Accent => colors.accent_text,
+            Self::Neutral => colors.muted_foreground,
+            Self::Accent => colors.foreground,
             Self::Success => colors.success,
             Self::Warning => colors.warning,
-            Self::Danger => colors.danger,
-            Self::Loading => colors.accent_text,
+            Self::Danger => colors.destructive,
+            Self::Loading => colors.foreground,
         }
     }
 }

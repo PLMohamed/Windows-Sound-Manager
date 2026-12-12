@@ -18,6 +18,7 @@ pub fn card(theme: &Theme) -> Div {
         .radius(Radius::Xl)
         .border_1()
         .border_color(colors.border)
-        .bg(colors.surface)
+        .bg(colors.card)
+        .shadow(theme.shadow_xs())
         .p(space::XL)
 }

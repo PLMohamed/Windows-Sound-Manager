@@ -66,9 +66,9 @@ impl Slider {
                 .h_full()
                 .cursor_pointer()
                 .bg(if center <= value {
-                    colors.accent
+                    colors.primary
                 } else {
-                    colors.surface_active
+                    colors.secondary
                 });
 
             if let Some(handler) = handler.clone() {

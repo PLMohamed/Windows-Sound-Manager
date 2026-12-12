@@ -27,7 +27,7 @@ impl SectionHeader {
             div()
                 .text_size(text::LG)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.text)
+                .text_color(colors.foreground)
                 .child(self.title),
         );
 
@@ -35,7 +35,7 @@ impl SectionHeader {
             header = header.child(
                 div()
                     .text_size(text::XS)
-                    .text_color(colors.text_muted)
+                    .text_color(colors.muted_foreground)
                     .child(description),
             );
         }
@@ -70,14 +70,14 @@ pub fn page_header(
             div()
                 .text_size(text::DISPLAY)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.text)
+                .text_color(colors.foreground)
                 .child(title.into()),
         )
         .child(
             div()
                 .max_w(layout::MAX_CONTENT)
                 .text_size(text::BASE)
-                .text_color(colors.text_muted)
+                .text_color(colors.muted_foreground)
                 .child(description.into()),
         )
 }

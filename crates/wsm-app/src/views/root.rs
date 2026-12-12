@@ -111,7 +111,7 @@ impl Render for RootView {
             .flex_row()
             .size_full()
             .bg(theme.colors.background)
-            .text_color(theme.colors.text)
+            .text_color(theme.colors.foreground)
             .on_key_down(|event: &KeyDownEvent, window, _cx| {
                 // GPUI 0.2.2 does not bind Tab itself. A root handler sees the
                 // event even when nothing is focused, because key dispatch
@@ -177,7 +177,7 @@ fn sidebar(
         .flex_col()
         .w(theme::layout::SIDEBAR_WIDTH)
         .h_full()
-        .bg(colors.surface)
+        .bg(colors.card)
         .border_r_1()
         .border_color(colors.border)
         .p(theme::space::MD)
@@ -195,8 +195,8 @@ fn sidebar(
                         .justify_center()
                         .size(size::BRAND)
                         .radius(theme::Radius::Md)
-                        .bg(colors.accent_subtle)
-                        .text_color(colors.on_accent_subtle)
+                        .bg(colors.accent)
+                        .text_color(colors.accent_foreground)
                         .text_size(theme::text::XS)
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child("WS"),
@@ -223,17 +223,17 @@ fn nav_item(
     let selected = section == active;
     let (background, border, foreground, dot) = if selected {
         (
-            colors.accent_subtle,
-            colors.accent_subtle,
-            colors.on_accent_subtle,
             colors.accent,
+            colors.accent,
+            colors.accent_foreground,
+            colors.primary,
         )
     } else {
         (
-            colors.surface,
-            colors.surface,
-            colors.text_muted,
-            colors.border_strong,
+            colors.card,
+            colors.card,
+            colors.muted_foreground,
+            colors.input,
         )
     };
 
@@ -259,14 +259,14 @@ fn nav_item(
                 // strengthen its border instead of switching to the neutral
                 // hover surface.
                 style
-                    .bg(colors.accent_subtle)
-                    .border_color(colors.accent)
-                    .text_color(colors.on_accent_subtle)
+                    .bg(colors.accent)
+                    .border_color(colors.primary)
+                    .text_color(colors.accent_foreground)
             } else {
                 style
-                    .bg(colors.surface_hover)
-                    .border_color(colors.surface_hover)
-                    .text_color(colors.text)
+                    .bg(colors.accent)
+                    .border_color(colors.accent)
+                    .text_color(colors.foreground)
             }
         })
         .focus(move |style| style.shadow(theme.focus_ring()))
@@ -323,7 +323,7 @@ fn status_bar(theme: Theme, controller: &DeviceController) -> Div {
         .border_t_1()
         .border_color(colors.border)
         .text_size(theme::text::XS)
-        .text_color(colors.text_muted)
+        .text_color(colors.muted_foreground)
         .child(ui::status(&theme, tone, "status-bar-platform", label))
         .child(SharedString::from(format!(
             "v{}",

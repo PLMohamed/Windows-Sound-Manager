@@ -151,12 +151,12 @@ impl Button {
         if disabled {
             element = element
                 .bg(if self.variant == Variant::Primary {
-                    colors.surface_active
+                    colors.secondary
                 } else {
-                    colors.surface
+                    colors.card
                 })
                 .border_color(colors.border)
-                .text_color(colors.text_disabled);
+                .text_color(colors.disabled);
 
             if loading {
                 element = element.child(status::dot(theme, Tone::Loading, loading_id));
@@ -167,27 +167,27 @@ impl Button {
 
         element = match self.variant {
             Variant::Primary => element
-                .bg(colors.accent)
-                .border_color(colors.accent)
-                .text_color(colors.on_accent),
+                .bg(colors.primary)
+                .border_color(colors.primary)
+                .text_color(colors.primary_foreground),
             Variant::Secondary => element
-                .bg(colors.surface)
-                .border_color(colors.border_strong)
-                .text_color(colors.text),
+                .bg(colors.card)
+                .border_color(colors.input)
+                .text_color(colors.foreground),
             Variant::Ghost => element
-                .bg(colors.surface)
-                .border_color(colors.surface)
-                .text_color(colors.text_muted),
+                .bg(colors.card)
+                .border_color(colors.card)
+                .text_color(colors.muted_foreground),
         };
 
         let hover = match self.variant {
-            Variant::Primary => (colors.accent_hover, colors.accent_hover),
-            Variant::Secondary => (colors.surface_hover, colors.border_strong),
-            Variant::Ghost => (colors.surface_hover, colors.surface_hover),
+            Variant::Primary => (colors.primary_hover, colors.primary_hover),
+            Variant::Secondary => (colors.accent, colors.input),
+            Variant::Ghost => (colors.accent, colors.accent),
         };
         let pressed = match self.variant {
-            Variant::Primary => colors.accent_pressed,
-            _ => colors.surface_active,
+            Variant::Primary => colors.primary_hover,
+            _ => colors.secondary,
         };
         let theme = *theme;
 

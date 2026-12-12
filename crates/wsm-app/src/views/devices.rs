@@ -101,7 +101,7 @@ fn toolbar(
         .child(
             div()
                 .text_size(text::XS)
-                .text_color(colors.text_muted)
+                .text_color(colors.muted_foreground)
                 .child(SharedString::from(format!(
                     "{count} endpoint{}",
                     if count == 1 { "" } else { "s" }
@@ -209,7 +209,7 @@ fn device_row(
     } else {
         div()
             .text_size(text::XS)
-            .text_color(colors.text_muted)
+            .text_color(colors.muted_foreground)
             .child("Reconnect or enable this endpoint in Windows to control it.")
     };
 
@@ -218,7 +218,7 @@ fn device_row(
     ui::card(&theme)
         .gap(space::XL)
         .border_color(if default {
-            colors.accent
+            colors.primary
         } else {
             colors.border
         })
@@ -246,7 +246,7 @@ fn device_row(
                             div()
                                 .truncate()
                                 .text_size(text::XS)
-                                .text_color(colors.text_muted)
+                                .text_color(colors.muted_foreground)
                                 .child(SharedString::from(meta)),
                         ),
                 )
@@ -313,20 +313,20 @@ fn active_controls(
         .radius(Radius::Md)
         .border_1()
         .border_color(if editing_now {
-            colors.border_focus
+            colors.ring
         } else {
-            colors.border_strong
+            colors.input
         })
-        .bg(colors.surface)
+        .bg(colors.card)
         .text_size(text::BASE)
         .text_color(if muted {
-            colors.text_muted
+            colors.muted_foreground
         } else {
-            colors.text
+            colors.foreground
         })
         .cursor_pointer()
         .track_focus(&value_handle)
-        .hover(move |style| style.border_color(colors.border_focus))
+        .hover(move |style| style.border_color(colors.ring))
         .focus(move |style| style.shadow(theme.focus_ring()))
         .on_click(move |_, window, cx| {
             window.focus(&click_handle);

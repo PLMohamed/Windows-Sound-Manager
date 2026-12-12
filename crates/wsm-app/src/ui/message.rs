@@ -52,11 +52,11 @@ pub fn message(
         .radius(Radius::Xl)
         .border_1()
         .border_color(if kind == Kind::Error {
-            colors.danger
+            colors.destructive
         } else {
             colors.border
         })
-        .bg(colors.surface)
+        .bg(colors.card)
         .p(space::XL)
         .child(
             div()
@@ -72,7 +72,7 @@ pub fn message(
         .child(
             div()
                 .text_size(text::BASE)
-                .text_color(colors.text_muted)
+                .text_color(colors.muted_foreground)
                 .child(body.into()),
         );
 

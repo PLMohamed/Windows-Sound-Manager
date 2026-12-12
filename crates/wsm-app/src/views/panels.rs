@@ -62,12 +62,12 @@ pub fn panel(theme: Theme, section: Section) -> Div {
                             .flex_none()
                             .size(size::DOT)
                             .radius(Radius::Full)
-                            .bg(theme.colors.accent),
+                            .bg(theme.colors.primary),
                     )
                     .child(
                         div()
                             .text_size(text::BASE)
-                            .text_color(theme.colors.text_muted)
+                            .text_color(theme.colors.muted_foreground)
                             .child(SharedString::from(*item)),
                     )
             })),

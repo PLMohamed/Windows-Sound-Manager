@@ -31,13 +31,11 @@ impl Render for Tooltip {
             .px(space::MD)
             .py(size::TOOLTIP_PADDING_Y)
             .radius(Radius::Md)
-            .border_1()
-            .border_color(colors.border_strong)
-            .bg(colors.surface)
-            .text_color(colors.text)
+            .bg(colors.foreground)
+            .text_color(colors.background)
             .text_size(text::XS)
             .whitespace_nowrap()
-            .shadow(self.theme.floating_shadow())
+            .shadow(self.theme.shadow_md())
             .child(self.text.clone())
     }
 }
