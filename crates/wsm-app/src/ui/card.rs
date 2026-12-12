@@ -15,7 +15,7 @@ pub fn card(theme: &Theme) -> Div {
     div()
         .flex()
         .flex_col()
-        .radius(Radius::Lg)
+        .radius(Radius::Xl)
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface)

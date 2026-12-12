@@ -49,7 +49,7 @@ pub fn message(
         .flex()
         .flex_col()
         .gap(space::SM)
-        .radius(Radius::Lg)
+        .radius(Radius::Xl)
         .border_1()
         .border_color(if kind == Kind::Error {
             colors.danger

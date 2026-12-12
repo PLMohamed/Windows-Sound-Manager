@@ -26,7 +26,7 @@ pub fn badge(theme: &Theme, label: impl Into<SharedString>, tone: Tone) -> Div {
         .items_center()
         .px(space::MD)
         .py(space::XXS)
-        .radius(Radius::Full)
+        .radius(Radius::Md)
         .bg(background)
         .text_color(foreground)
         .text_size(text::XS)

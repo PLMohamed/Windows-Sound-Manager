@@ -62,31 +62,73 @@ pub mod size {
     pub const SLIDER: Pixels = px(8.0);
 }
 
-/// Radius scale. GPUI has no generic `radius(px)` method, so the named variants
-/// are applied through [`RadiusExt`].
+/// Radius scale. GPUI only ships Tailwind suffix methods whose scale is
+/// 4/6/8/12, so the exact shadcn values are written into `corner_radii`
+/// directly. This module is the only place allowed to touch corner radii.
 pub mod radius {
-    use gpui::Styled;
+    use gpui::{AbsoluteLength, CornersRefinement, Pixels, Styled, px};
 
     /// A corner radius token.
+    ///
+    /// The full scale is part of the public design system even when the current
+    /// screens do not use every step yet.
+    #[allow(dead_code)]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Radius {
+        /// Small controls and dense rows. (6px)
+        Sm,
+        /// Buttons, inputs, badges, tooltips and nav items. (8px)
         Md,
+        /// The base radius. Reserved for surfaces that need it. (10px)
         Lg,
+        /// Cards and messages. (14px)
+        Xl,
+        /// Pills, dots, the slider track and the slider thumb. (Full)
         Full,
     }
 
-    /// Applies a [`Radius`] token using GPUI's Tailwind suffix methods.
+    impl Radius {
+        /// Exact logical pixels for this token.
+        pub const fn pixels(self) -> Pixels {
+            match self {
+                Self::Sm => px(6.0),
+                Self::Md => px(8.0),
+                Self::Lg => px(10.0),
+                Self::Xl => px(14.0),
+                Self::Full => px(9999.0),
+            }
+        }
+    }
+
+    /// Applies a [`Radius`] token by writing exact corner radii.
     pub trait RadiusExt: Sized {
         fn radius(self, radius: Radius) -> Self;
     }
 
     impl<T: Styled> RadiusExt for T {
-        fn radius(self, radius: Radius) -> Self {
-            match radius {
-                Radius::Md => self.rounded_md(),
-                Radius::Lg => self.rounded_lg(),
-                Radius::Full => self.rounded_full(),
-            }
+        fn radius(mut self, radius: Radius) -> Self {
+            let value = AbsoluteLength::Pixels(radius.pixels());
+            self.style().corner_radii = CornersRefinement {
+                top_left: Some(value.clone()),
+                top_right: Some(value.clone()),
+                bottom_right: Some(value.clone()),
+                bottom_left: Some(value),
+            };
+            self
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::Radius;
+        use gpui::px;
+
+        #[test]
+        fn radius_matches_the_shadcn_scale() {
+            assert_eq!(Radius::Sm.pixels(), px(6.0));
+            assert_eq!(Radius::Md.pixels(), px(8.0));
+            assert_eq!(Radius::Lg.pixels(), px(10.0));
+            assert_eq!(Radius::Xl.pixels(), px(14.0));
         }
     }
 }

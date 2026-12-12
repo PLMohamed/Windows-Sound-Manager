@@ -195,7 +195,7 @@ fn sidebar(
                         .items_center()
                         .justify_center()
                         .size(size::BRAND)
-                        .radius(theme::Radius::Lg)
+                        .radius(theme::Radius::Md)
                         .bg(colors.accent_subtle)
                         .text_color(colors.on_accent_subtle)
                         .text_size(theme::text::XS)
