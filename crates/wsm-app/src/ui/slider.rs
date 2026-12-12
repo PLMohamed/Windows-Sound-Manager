@@ -8,9 +8,9 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, Div, FocusHandle, KeyDownEvent, SharedString, Stateful, Window, div};
+use gpui::{App, Div, FocusHandle, KeyDownEvent, SharedString, Stateful, Window, div, relative};
 
-use crate::theme::{Radius, RadiusExt, Theme, control, layout, size};
+use crate::theme::{Mode, Radius, RadiusExt, TRANSPARENT, Theme, control, layout, size, space};
 
 type ChangeHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
@@ -85,29 +85,57 @@ impl Slider {
             segments.push(segment);
         }
 
+        let mut track = div()
+            .flex()
+            .items_center()
+            .h(size::SLIDER_TRACK)
+            .w_full()
+            .overflow_hidden()
+            .radius(Radius::Full)
+            .children(segments);
+
+        if theme.mode == Mode::HighContrast {
+            track = track.border_1().border_color(colors.border);
+        }
+
+        let thumb_fill = match theme.mode {
+            Mode::Light => colors.card,
+            Mode::Dark => colors.foreground,
+            Mode::HighContrast => colors.primary_foreground,
+        };
+
+        let thumb = div()
+            .absolute()
+            .top(space::XS)
+            .left(relative(value))
+            .ml(size::SLIDER_THUMB_OFFSET)
+            .size(size::SLIDER_THUMB)
+            .radius(Radius::Full)
+            .border_1()
+            .border_color(colors.primary)
+            .bg(thumb_fill)
+            .shadow(theme.shadow_xs());
+
+        let theme = *theme;
         let mut element = div()
             .id(self.id)
+            .relative()
             .flex()
             .items_center()
             .h(control::MIN_HIT)
             .w_full()
             .min_w(layout::SLIDER_MIN_WIDTH)
+            .border_1()
+            .border_color(TRANSPARENT)
             .cursor_pointer()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .h(size::SLIDER_TRACK)
-                    .w_full()
-                    .overflow_hidden()
-                    .radius(Radius::Full)
-                    .children(segments),
-            );
+            .child(track)
+            .child(thumb);
 
         if let Some(focus) = self.focus {
             let click_focus = focus.clone();
             element = element
                 .track_focus(&focus)
+                .focus(move |style| style.shadow(theme.focus_ring()).border_color(colors.ring))
                 .on_click(move |_, window, _| window.focus(&click_focus));
         }
 

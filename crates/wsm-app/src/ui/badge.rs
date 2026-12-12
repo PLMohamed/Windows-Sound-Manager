@@ -2,22 +2,34 @@
 //!
 //! Always paired with a label; a badge never communicates state by color
 //! alone, because its text already says what the state is.
+//!
+//! The tone maps onto the shadcn variants: Accent is the secondary badge,
+//! Neutral is the outline badge, Success and Warning put their tone text on a
+//! 10% fill, and Danger is the destructive badge without a solid red fill.
 
 use gpui::prelude::*;
 use gpui::{Div, FontWeight, Rgba, SharedString, div};
 
-use crate::theme::{Radius, RadiusExt, Theme, size, text};
+use crate::theme::{Radius, RadiusExt, TRANSPARENT, Theme, size, text};
 use crate::ui::status::Tone;
 
-/// A pill label such as `DEFAULT` or `UNPLUGGED`.
+/// A label such as `Default` or `Unplugged`.
 pub fn badge(theme: &Theme, label: impl Into<SharedString>, tone: Tone) -> Div {
     let colors = theme.colors;
-    let (background, foreground): (Rgba, Rgba) = match tone {
-        Tone::Neutral => (colors.accent, colors.muted_foreground),
-        Tone::Accent | Tone::Loading => (colors.accent, colors.accent_foreground),
-        Tone::Success => (colors.success_subtle, colors.success),
-        Tone::Warning => (colors.warning_subtle, colors.warning),
-        Tone::Danger => (colors.destructive_fill, colors.destructive),
+    let (background, foreground, border): (Rgba, Rgba, Rgba) = match tone {
+        Tone::Neutral => (TRANSPARENT, colors.muted_foreground, colors.border),
+        Tone::Accent | Tone::Loading => (
+            colors.secondary,
+            colors.secondary_foreground,
+            colors.secondary,
+        ),
+        Tone::Success => (colors.success_subtle, colors.success, colors.success_subtle),
+        Tone::Warning => (colors.warning_subtle, colors.warning, colors.warning_subtle),
+        Tone::Danger => (
+            colors.destructive_fill,
+            colors.destructive,
+            colors.destructive,
+        ),
     };
 
     div()
@@ -28,7 +40,7 @@ pub fn badge(theme: &Theme, label: impl Into<SharedString>, tone: Tone) -> Div {
         .px(size::BADGE_PADDING)
         .radius(Radius::Md)
         .border_1()
-        .border_color(background)
+        .border_color(border)
         .bg(background)
         .text_color(foreground)
         .text_size(text::XS)

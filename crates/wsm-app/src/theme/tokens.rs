@@ -112,8 +112,8 @@ pub mod size {
     pub const SLIDER_TRACK: Pixels = px(6.0);
     /// Slider thumb. (16px)
     pub const SLIDER_THUMB: Pixels = px(16.0);
-    /// Half the slider thumb, used to centre it on the track. (8px)
-    pub const SLIDER_THUMB_HALF: Pixels = px(8.0);
+    /// Left offset that centres the 16px thumb on the value line. (-8px)
+    pub const SLIDER_THUMB_OFFSET: Pixels = px(-8.0);
     /// Spinner shown in a loading button. (14px)
     pub const SPINNER: Pixels = px(14.0);
     /// Width of the selected-navigation bar. (2px)
@@ -177,9 +177,9 @@ pub mod radius {
         fn radius(mut self, radius: Radius) -> Self {
             let value = AbsoluteLength::Pixels(radius.pixels());
             self.style().corner_radii = CornersRefinement {
-                top_left: Some(value.clone()),
-                top_right: Some(value.clone()),
-                bottom_right: Some(value.clone()),
+                top_left: Some(value),
+                top_right: Some(value),
+                bottom_right: Some(value),
                 bottom_left: Some(value),
             };
             self
@@ -205,10 +205,13 @@ pub mod radius {
 pub mod duration {
     use std::time::Duration;
 
-    pub const BASE: Duration = Duration::from_millis(180);
-    /// One full opacity cycle for a loading indicator. Slow enough to read as
-    /// breathing rather than blinking.
-    pub const PULSE: Duration = Duration::from_millis(1200);
+    /// Hover and press feedback. (150ms)
+    #[allow(dead_code)]
+    pub const HOVER: Duration = Duration::from_millis(150);
+    /// Message fade-in. (200ms)
+    pub const MESSAGE: Duration = Duration::from_millis(200);
+    /// One full cycle of the loading spinner. (1000ms)
+    pub const SPINNER: Duration = Duration::from_millis(1000);
 }
 
 /// Fixed layout metrics of the application shell.

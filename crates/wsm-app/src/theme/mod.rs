@@ -14,7 +14,7 @@ mod contrast;
 mod palette;
 pub mod tokens;
 
-pub use palette::Colors;
+pub use palette::{Colors, TRANSPARENT};
 pub use tokens::radius::{Radius, RadiusExt};
 pub use tokens::{Motion, control, duration, layout, size, space, text};
 
@@ -211,9 +211,68 @@ mod tests {
             ..SystemAppearance::default()
         };
         let theme = Theme::resolve(WindowAppearance::Dark, muted);
-        assert!(theme.transition(super::duration::BASE).is_none());
+        assert!(theme.transition(super::duration::MESSAGE).is_none());
 
         let theme = Theme::resolve(WindowAppearance::Dark, SystemAppearance::default());
-        assert!(theme.transition(super::duration::BASE).is_some());
+        assert!(theme.transition(super::duration::MESSAGE).is_some());
+    }
+}
+
+/// Source guards: components and views may only use tokens.
+#[cfg(test)]
+mod source_guard {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    fn rust_files(directory: &Path, found: &mut Vec<PathBuf>) {
+        for entry in fs::read_dir(directory).expect("read source directory") {
+            let path = entry.expect("directory entry").path();
+            if path.is_dir() {
+                rust_files(&path, found);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    fn has_px_literal(source: &str) -> bool {
+        let bytes = source.as_bytes();
+        for index in 0..bytes.len().saturating_sub(3) {
+            if &bytes[index..index + 3] == b"px("
+                && (index == 0 || bytes[index - 1] != b'.')
+                && bytes[index + 3].is_ascii_digit()
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn views_and_ui_use_tokens_only() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        for directory in ["views", "ui"] {
+            rust_files(&root.join(directory), &mut files);
+        }
+        assert!(!files.is_empty(), "source scan found no files");
+
+        for file in files {
+            let source = fs::read_to_string(&file).expect("read source file");
+            let name = file.display();
+            assert!(!has_px_literal(&source), "{name} contains a px() literal");
+            for forbidden in [
+                "rgb(",
+                "rgba(",
+                "Duration::from_millis",
+                "rounded_",
+                "rems(",
+            ] {
+                assert!(
+                    !source.contains(forbidden),
+                    "{name} contains `{forbidden}`; use a theme token"
+                );
+            }
+        }
     }
 }

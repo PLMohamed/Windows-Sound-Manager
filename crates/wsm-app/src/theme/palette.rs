@@ -18,6 +18,14 @@ use super::Mode;
 use super::contrast::contrast_ratio;
 use wsm_platform::{HighContrastColors, Rgb};
 
+/// A fully transparent color for ghost surfaces and spacers.
+pub const TRANSPARENT: Rgba = Rgba {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.0,
+};
+
 /// The resolved palette for one theme mode.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
@@ -57,6 +65,8 @@ pub struct Colors {
     pub destructive_foreground: Rgba,
     /// Destructive at 10% over the background: the hover fill and badge wash.
     pub destructive_fill: Rgba,
+    /// Destructive at 50% alpha: the border of a destructive message.
+    pub destructive_border: Rgba,
     /// Decorative separators and card outlines.
     pub border: Rgba,
     /// Control boundaries that must clear 3:1: inputs and numeric fields.
@@ -124,6 +134,7 @@ impl Colors {
             destructive,
             destructive_foreground: rgb(0x18181b),
             destructive_fill: mix(background, destructive, 0.10),
+            destructive_border: with_alpha(destructive, 0.5),
             // shadcn uses #27272a for borders. This is lighter so the existing
             // separator-separation rule keeps passing.
             border: rgb(0x3f3f46),
@@ -167,6 +178,7 @@ impl Colors {
             destructive,
             destructive_foreground: rgb(0xffffff),
             destructive_fill: mix(background, destructive, 0.10),
+            destructive_border: with_alpha(destructive, 0.5),
             // shadcn's border is #e4e4e7, which would disappear on white.
             border: rgb(0xc8c8cc),
             // shadcn's input is #e4e4e7. Windows expects a visible field edge,
@@ -221,6 +233,7 @@ impl Colors {
             destructive: text,
             destructive_foreground: background,
             destructive_fill: background,
+            destructive_border: text,
             border: text,
             input: text,
             ring,
@@ -258,6 +271,7 @@ impl Colors {
             destructive: text,
             destructive_foreground: background,
             destructive_fill: background,
+            destructive_border: text,
             border: text,
             input: text,
             ring: text,
