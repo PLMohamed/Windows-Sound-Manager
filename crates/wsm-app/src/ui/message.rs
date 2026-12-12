@@ -63,7 +63,7 @@ pub fn message(
                 .flex()
                 .items_center()
                 .gap(space::SM)
-                .text_size(text::SM)
+                .text_size(text::BASE)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(tone.color(theme))
                 .child(status::dot(theme, tone, "message-state"))
@@ -71,7 +71,7 @@ pub fn message(
         )
         .child(
             div()
-                .text_size(text::XS)
+                .text_size(text::BASE)
                 .text_color(colors.text_muted)
                 .child(body.into()),
         );

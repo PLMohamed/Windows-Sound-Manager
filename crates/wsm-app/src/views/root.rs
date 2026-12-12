@@ -200,25 +200,14 @@ fn sidebar(
                         .text_color(colors.on_accent_subtle)
                         .text_size(theme::text::XS)
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child("WSM"),
+                        .child("WS"),
                 )
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .text_size(theme::text::SM)
-                        .child("Windows Sound")
-                        .child("Manager"),
+                        .text_size(theme::text::BASE)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .child("Sound Manager"),
                 ),
-        )
-        .child(
-            div()
-                .px(theme::space::MD)
-                .pt(theme::space::XL)
-                .pb(theme::space::MD)
-                .text_size(theme::text::MICRO)
-                .text_color(colors.text_muted)
-                .child("WORKSPACE"),
         )
         .children(nav)
         .child(div().flex_1())
@@ -260,7 +249,8 @@ fn nav_item(
         .border_1()
         .border_color(border)
         .bg(background)
-        .text_size(theme::text::SM)
+        .text_size(theme::text::BASE)
+        .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(foreground)
         .cursor_pointer()
         .track_focus(&focus)
@@ -314,12 +304,7 @@ fn header(theme: Theme, active: Section) -> Div {
         .py(theme::space::XXL)
         .border_b_1()
         .border_color(colors.border)
-        .child(ui::page_header(
-            &theme,
-            "WINDOWS SOUND MANAGER",
-            active.label(),
-            active.subtitle(),
-        ))
+        .child(ui::page_header(&theme, active.label(), active.subtitle()))
 }
 
 fn status_bar(theme: Theme, controller: &DeviceController) -> Div {

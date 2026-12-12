@@ -4,9 +4,9 @@
 //! They are deliberately a small, closed set: if a value is missing, the right
 //! move is to pick the nearest step, not to hard-code a new number.
 //!
-//! GPUI exposes radius only as Tailwind suffix methods, so [`radius`] wraps
-//! them in a small enum. Components ask for a named step instead of picking a
-//! suffix directly; the mapping stays in one file.
+//! GPUI's Tailwind radius suffix methods do not match the shadcn scale, so
+//! [`radius`] writes exact pixel values. Components ask for a named step
+//! instead of picking a number directly; the mapping stays in one file.
 
 use std::time::Duration;
 
@@ -37,15 +37,46 @@ pub mod control {
 }
 
 /// Type scale in logical pixels.
+///
+/// The shadcn scale is closed: 12, 14, 16, 20 and 24. There is no 11 or 13.
 pub mod text {
     use super::{Pixels, px};
 
-    pub const MICRO: Pixels = px(11.0);
+    /// Helper text, metadata and badges.
     pub const XS: Pixels = px(12.0);
-    pub const SM: Pixels = px(13.0);
+    /// Body copy, control labels and card titles.
     pub const BASE: Pixels = px(14.0);
+    /// Section titles.
     pub const LG: Pixels = px(16.0);
+    /// Reserved for larger in-page headings.
+    #[allow(dead_code)]
+    pub const XL: Pixels = px(20.0);
+    /// The page title.
     pub const DISPLAY: Pixels = px(24.0);
+
+    /// Every permitted type size, in pixels.
+    #[allow(dead_code)]
+    pub const SIZES: [Pixels; 5] = [XS, BASE, LG, XL, DISPLAY];
+
+    #[cfg(test)]
+    mod tests {
+        use super::{BASE, DISPLAY, LG, SIZES, XL, XS};
+        use gpui::px;
+
+        #[test]
+        fn type_scale_is_the_closed_shadcn_set() {
+            assert_eq!(XS, px(12.0));
+            assert_eq!(BASE, px(14.0));
+            assert_eq!(LG, px(16.0));
+            assert_eq!(XL, px(20.0));
+            assert_eq!(DISPLAY, px(24.0));
+        }
+
+        #[test]
+        fn the_scale_is_exactly_the_five_permitted_sizes() {
+            assert_eq!(SIZES, [px(12.0), px(14.0), px(16.0), px(20.0), px(24.0)]);
+        }
+    }
 }
 
 /// Small fixed shapes that are neither spacing nor control heights.

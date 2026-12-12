@@ -66,7 +66,7 @@ pub fn panel(theme: Theme, section: Section) -> Div {
                     )
                     .child(
                         div()
-                            .text_size(text::SM)
+                            .text_size(text::BASE)
                             .text_color(theme.colors.text_muted)
                             .child(SharedString::from(*item)),
                     )

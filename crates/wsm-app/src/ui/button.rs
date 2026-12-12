@@ -41,9 +41,9 @@ pub enum Size {
 impl Size {
     fn metrics(self) -> (Pixels, Pixels, Pixels) {
         match self {
-            Self::Xs => (control::XS, space::MD, text::XS),
-            Self::Sm => (control::SM, space::MD, text::XS),
-            Self::Md => (control::MD, space::LG, text::SM),
+            Self::Xs => (control::XS, space::MD, text::BASE),
+            Self::Sm => (control::SM, space::MD, text::BASE),
+            Self::Md => (control::MD, space::LG, text::BASE),
         }
     }
 }

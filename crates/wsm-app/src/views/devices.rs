@@ -181,7 +181,7 @@ fn device_row(
 
     let mut badges = Vec::new();
     if default {
-        badges.push(ui::badge(&theme, "DEFAULT", ui::StatusTone::Accent).into_any_element());
+        badges.push(ui::badge(&theme, "Default", ui::StatusTone::Accent).into_any_element());
     }
     if device.state != DeviceState::Active {
         badges.push(
@@ -190,7 +190,7 @@ fn device_row(
         );
     }
     if device.muted.is_muted() {
-        badges.push(ui::badge(&theme, "MUTED", ui::StatusTone::Danger).into_any_element());
+        badges.push(ui::badge(&theme, "Muted", ui::StatusTone::Danger).into_any_element());
     }
 
     let meta = if available {
@@ -238,8 +238,8 @@ fn device_row(
                         .child(
                             div()
                                 .truncate()
-                                .text_size(text::LG)
-                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_size(text::BASE)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child(SharedString::from(device.name.clone())),
                         )
                         .child(
@@ -318,7 +318,7 @@ fn active_controls(
             colors.border_strong
         })
         .bg(colors.surface)
-        .text_size(text::XS)
+        .text_size(text::BASE)
         .text_color(if muted {
             colors.text_muted
         } else {
@@ -454,10 +454,10 @@ fn kind_label(kind: DeviceKind) -> &'static str {
 
 fn state_label(state: DeviceState) -> &'static str {
     match state {
-        DeviceState::Active => "ACTIVE",
-        DeviceState::Disabled => "DISABLED",
-        DeviceState::Unplugged => "UNPLUGGED",
-        DeviceState::NotPresent => "NOT PRESENT",
-        DeviceState::Unknown => "UNKNOWN",
+        DeviceState::Active => "Active",
+        DeviceState::Disabled => "Disabled",
+        DeviceState::Unplugged => "Unplugged",
+        DeviceState::NotPresent => "Not present",
+        DeviceState::Unknown => "Unknown",
     }
 }
