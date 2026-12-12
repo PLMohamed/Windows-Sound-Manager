@@ -4,9 +4,9 @@
 //! alone, because its text already says what the state is.
 
 use gpui::prelude::*;
-use gpui::{Div, Rgba, SharedString, div};
+use gpui::{Div, FontWeight, Rgba, SharedString, div};
 
-use crate::theme::{Radius, RadiusExt, Theme, space, text};
+use crate::theme::{Radius, RadiusExt, Theme, size, text};
 use crate::ui::status::Tone;
 
 /// A pill label such as `DEFAULT` or `UNPLUGGED`.
@@ -24,12 +24,15 @@ pub fn badge(theme: &Theme, label: impl Into<SharedString>, tone: Tone) -> Div {
         .flex_none()
         .flex()
         .items_center()
-        .px(space::MD)
-        .py(space::XXS)
+        .h(size::BADGE_HEIGHT)
+        .px(size::BADGE_PADDING)
         .radius(Radius::Md)
+        .border_1()
+        .border_color(background)
         .bg(background)
         .text_color(foreground)
         .text_size(text::XS)
+        .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .child(label.into())
 }

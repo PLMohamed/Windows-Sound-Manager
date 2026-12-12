@@ -140,7 +140,7 @@ impl Render for RootView {
                             .flex_1()
                             .min_h(theme::space::ZERO)
                             .overflow_y_scroll()
-                            .p(theme::space::XXXL)
+                            .p(theme::layout::PAGE_PADDING)
                             .child(match active {
                                 Section::Devices => devices::panel(
                                     &self.devices,
@@ -180,15 +180,14 @@ fn sidebar(
         .bg(colors.surface)
         .border_r_1()
         .border_color(colors.border)
-        .p(theme::space::XL)
-        .gap(theme::space::MD)
+        .p(theme::space::MD)
+        .gap(theme::space::XS)
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(theme::space::LG)
-                .px(theme::space::MD)
-                .py(theme::space::XL)
+                .gap(theme::space::SM)
+                .py(theme::space::SM)
                 .child(
                     div()
                         .flex()
@@ -242,9 +241,9 @@ fn nav_item(
         .id(section.id())
         .flex()
         .items_center()
-        .gap(theme::space::MD)
-        .px(theme::space::LG)
-        .py(theme::space::MD)
+        .h(theme::control::MD)
+        .gap(theme::space::SM)
+        .px(theme::space::MD)
         .radius(theme::Radius::Md)
         .border_1()
         .border_color(border)
@@ -300,8 +299,8 @@ fn header(theme: Theme, active: Section) -> Div {
     let colors = theme.colors;
 
     div()
-        .px(theme::space::XXXL)
-        .py(theme::space::XXL)
+        .px(theme::layout::PAGE_PADDING)
+        .py(theme::space::XL)
         .border_b_1()
         .border_color(colors.border)
         .child(ui::page_header(&theme, active.label(), active.subtitle()))
@@ -319,8 +318,8 @@ fn status_bar(theme: Theme, controller: &DeviceController) -> Div {
         .flex()
         .items_center()
         .justify_between()
-        .px(theme::space::XXL)
-        .py(theme::space::LG)
+        .h(size::STATUS_BAR)
+        .px(theme::space::LG)
         .border_t_1()
         .border_color(colors.border)
         .text_size(theme::text::XS)

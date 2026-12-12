@@ -23,7 +23,7 @@ impl SectionHeader {
 
     pub fn render(self, theme: &Theme) -> Div {
         let colors = theme.colors;
-        let mut header = div().flex().flex_col().gap(space::XXS).child(
+        let mut header = div().flex().flex_col().gap(space::XS).child(
             div()
                 .text_size(text::LG)
                 .font_weight(FontWeight::SEMIBOLD)
@@ -75,7 +75,7 @@ pub fn page_header(
         )
         .child(
             div()
-                .max_w(layout::READING_WIDTH)
+                .max_w(layout::MAX_CONTENT)
                 .text_size(text::BASE)
                 .text_color(colors.text_muted)
                 .child(description.into()),

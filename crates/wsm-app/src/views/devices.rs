@@ -21,7 +21,7 @@ pub fn panel(
     let mut content = div()
         .flex()
         .flex_col()
-        .gap(space::XXL)
+        .gap(space::XL)
         .child(toolbar(controller, state, theme, focus, cx));
 
     if let Some(error) = state.last_error() {
@@ -111,7 +111,7 @@ fn toolbar(
             div()
                 .flex()
                 .items_center()
-                .gap(space::MD)
+                .gap(space::SM)
                 .child(settings.render(&theme))
                 .child(refresh.render(&theme)),
         )
@@ -159,7 +159,7 @@ fn device_group(
     div()
         .flex()
         .flex_col()
-        .gap(space::LG)
+        .gap(space::MD)
         .child(
             ui::section_header(title)
                 .description(description)
@@ -216,7 +216,7 @@ fn device_row(
     // The accent border repeats the DEFAULT badge, which is the primary
     // signal. The border never carries the meaning by itself.
     ui::card(&theme)
-        .gap(space::LG)
+        .gap(space::XL)
         .border_color(if default {
             colors.accent
         } else {
@@ -234,7 +234,7 @@ fn device_row(
                         .flex_col()
                         .flex_1()
                         .min_w(space::ZERO)
-                        .gap(space::XXS)
+                        .gap(space::XS)
                         .child(
                             div()
                                 .truncate()
@@ -255,7 +255,7 @@ fn device_row(
                         .flex()
                         .items_center()
                         .flex_none()
-                        .gap(space::XS)
+                        .gap(space::SM)
                         .children(badges),
                 ),
         )
@@ -281,7 +281,7 @@ fn active_controls(
         if muted { "Unmute" } else { "Mute" },
         ButtonVariant::Ghost,
     )
-    .size(ui::ButtonSize::Xs)
+    .size(ui::ButtonSize::Icon)
     .focus(focus.handle(format!("toggle-mute-{id}"), cx))
     .on_press({
         let controller = controller.clone();
@@ -308,7 +308,7 @@ fn active_controls(
         .flex()
         .items_center()
         .justify_center()
-        .h(control::XS)
+        .h(control::MD)
         .w(layout::NUMERIC_WIDTH)
         .radius(Radius::Md)
         .border_1()
@@ -338,7 +338,7 @@ fn active_controls(
     let mut controls = div()
         .flex()
         .items_center()
-        .gap(space::MD)
+        .gap(space::SM)
         .child(mute.render(&theme))
         .child(slider)
         .child(value_control);
@@ -350,7 +350,7 @@ fn active_controls(
                 "Set default",
                 ButtonVariant::Secondary,
             )
-            .size(ui::ButtonSize::Xs)
+            .size(ui::ButtonSize::Sm)
             .tooltip("Set as the system default output device")
             .focus(focus.handle(format!("set-default-{id}"), cx))
             .on_press({

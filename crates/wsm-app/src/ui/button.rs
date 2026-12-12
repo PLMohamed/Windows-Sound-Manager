@@ -30,20 +30,29 @@ pub enum Variant {
     Ghost,
 }
 
-/// Control height, following the density scale.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Control height, following the 32/36/40 scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Size {
-    Xs,
+    /// 32px high, 12px horizontal padding.
     Sm,
+    /// 36px high, 16px horizontal padding. The default.
+    #[default]
     Md,
+    /// 40px high, 24px horizontal padding.
+    #[allow(dead_code)]
+    Lg,
+    /// 36×36 square, no horizontal padding.
+    Icon,
 }
 
 impl Size {
+    /// Height, horizontal padding and label size.
     fn metrics(self) -> (Pixels, Pixels, Pixels) {
         match self {
-            Self::Xs => (control::XS, space::MD, text::BASE),
             Self::Sm => (control::SM, space::MD, text::BASE),
             Self::Md => (control::MD, space::LG, text::BASE),
+            Self::Lg => (control::LG, space::XL, text::BASE),
+            Self::Icon => (control::ICON, space::ZERO, text::BASE),
         }
     }
 }
@@ -69,7 +78,7 @@ impl Button {
             id: id.into(),
             label: label.into(),
             variant: Variant::Secondary,
-            size: Size::Sm,
+            size: Size::Md,
             loading: false,
             focus: None,
             tooltip: None,
@@ -134,6 +143,10 @@ impl Button {
             .whitespace_nowrap();
 
         element = element.px(padding);
+
+        if self.size == Size::Icon {
+            element = element.w(height);
+        }
 
         if disabled {
             element = element

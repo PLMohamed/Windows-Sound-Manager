@@ -12,28 +12,47 @@ use std::time::Duration;
 
 use gpui::{Pixels, px};
 
-/// Spacing scale on a 4px grid with 2px and 6px half-steps.
+/// Spacing scale. Only the six shadcn steps plus zero are allowed.
 pub mod space {
     use super::{Pixels, px};
 
     pub const ZERO: Pixels = px(0.0);
-    pub const XXS: Pixels = px(2.0);
+    /// 4px. Header gaps and other tight stacks.
     pub const XS: Pixels = px(4.0);
-    pub const SM: Pixels = px(6.0);
-    pub const MD: Pixels = px(8.0);
-    pub const LG: Pixels = px(12.0);
-    pub const XL: Pixels = px(16.0);
-    pub const XXL: Pixels = px(24.0);
-    pub const XXXL: Pixels = px(32.0);
+    /// 8px. Icon-to-label gaps and control rows.
+    pub const SM: Pixels = px(8.0);
+    /// 12px. Sidebar padding and dense horizontal groups.
+    pub const MD: Pixels = px(12.0);
+    /// 16px. Default horizontal group gap.
+    pub const LG: Pixels = px(16.0);
+    /// 24px. Card padding and section gaps.
+    pub const XL: Pixels = px(24.0);
+    /// 32px. Page padding.
+    pub const XXL: Pixels = px(32.0);
+
+    /// Every permitted spacing step, in pixels.
+    #[allow(dead_code)]
+    pub const STEPS: [Pixels; 7] = [ZERO, XS, SM, MD, LG, XL, XXL];
 }
 
 /// Control heights.
+///
+/// Windows accepts a 24px minimum hit target, which is smaller than the 44px
+/// mobile convention; the desktop pointer is precise enough for it.
 pub mod control {
     use super::{Pixels, px};
 
-    pub const XS: Pixels = px(24.0);
-    pub const SM: Pixels = px(28.0);
-    pub const MD: Pixels = px(32.0);
+    /// Small controls: secondary buttons and retry actions. (32px)
+    pub const SM: Pixels = px(32.0);
+    /// The default control height: buttons, inputs and nav rows. (36px)
+    pub const MD: Pixels = px(36.0);
+    /// Large controls: the primary action in a form. (40px)
+    #[allow(dead_code)]
+    pub const LG: Pixels = px(40.0);
+    /// Minimum hit target for icon-only and dense controls. (24px)
+    pub const MIN_HIT: Pixels = px(24.0);
+    /// Square icon button. (36px)
+    pub const ICON: Pixels = px(36.0);
 }
 
 /// Type scale in logical pixels.
@@ -83,14 +102,32 @@ pub mod text {
 pub mod size {
     use super::{Pixels, px};
 
-    /// Status dot.
-    pub const DOT: Pixels = px(6.0);
-    /// List bullet.
-    pub const BULLET: Pixels = px(5.0);
-    /// Brand mark in the sidebar.
+    /// Status dot. (8px)
+    pub const DOT: Pixels = px(8.0);
+    /// Marker dot inside a message. (16px)
+    pub const MESSAGE_MARKER: Pixels = px(16.0);
+    /// Brand mark in the sidebar. (32px)
     pub const BRAND: Pixels = px(32.0);
-    /// Slider track thickness.
-    pub const SLIDER: Pixels = px(8.0);
+    /// Slider track thickness. (6px)
+    pub const SLIDER_TRACK: Pixels = px(6.0);
+    /// Slider thumb. (16px)
+    pub const SLIDER_THUMB: Pixels = px(16.0);
+    /// Half the slider thumb, used to centre it on the track. (8px)
+    pub const SLIDER_THUMB_HALF: Pixels = px(8.0);
+    /// Spinner shown in a loading button. (14px)
+    pub const SPINNER: Pixels = px(14.0);
+    /// Width of the selected-navigation bar. (2px)
+    pub const NAV_BAR_WIDTH: Pixels = px(2.0);
+    /// Height of the selected-navigation bar. (16px)
+    pub const NAV_BAR_HEIGHT: Pixels = px(16.0);
+    /// Status bar height. (32px)
+    pub const STATUS_BAR: Pixels = px(32.0);
+    /// Badge height. (22px)
+    pub const BADGE_HEIGHT: Pixels = px(22.0);
+    /// Badge horizontal padding. (8px)
+    pub const BADGE_PADDING: Pixels = px(8.0);
+    /// Tooltip vertical padding. A component metric, not a layout step. (6px)
+    pub const TOOLTIP_PADDING_Y: Pixels = px(6.0);
 }
 
 /// Radius scale. GPUI only ships Tailwind suffix methods whose scale is
@@ -178,15 +215,19 @@ pub mod duration {
 pub mod layout {
     use super::{Pixels, px};
 
-    pub const SIDEBAR_WIDTH: Pixels = px(248.0);
+    /// Sidebar column. (240px)
+    pub const SIDEBAR_WIDTH: Pixels = px(240.0);
+    /// The content column never grows wider than this; it is centred instead.
+    pub const MAX_CONTENT: Pixels = px(1024.0);
+    /// Page padding around the content column. (32px)
+    pub const PAGE_PADDING: Pixels = px(32.0);
     pub const MIN_WINDOW_WIDTH: Pixels = px(960.0);
     pub const MIN_WINDOW_HEIGHT: Pixels = px(640.0);
     pub const DEFAULT_WINDOW_WIDTH: Pixels = px(1180.0);
     pub const DEFAULT_WINDOW_HEIGHT: Pixels = px(760.0);
-    pub const READING_WIDTH: Pixels = px(680.0);
-    /// Width of the editable numeric volume value.
-    pub const NUMERIC_WIDTH: Pixels = px(48.0);
-    /// Minimum useful width of a volume slider track.
+    /// Width of the editable numeric volume value. (56px)
+    pub const NUMERIC_WIDTH: Pixels = px(56.0);
+    /// Minimum useful width of a volume slider track. (112px)
     pub const SLIDER_MIN_WIDTH: Pixels = px(112.0);
 }
 
@@ -203,5 +244,44 @@ impl Motion {
     /// so reduced motion is immediate, not merely faster.
     pub fn duration(self, duration: Duration) -> Option<Duration> {
         self.enabled.then_some(duration)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{control, layout, space};
+    use gpui::px;
+
+    #[test]
+    fn spacing_is_the_four_pixel_scale() {
+        assert_eq!(
+            space::STEPS,
+            [
+                px(0.0),
+                px(4.0),
+                px(8.0),
+                px(12.0),
+                px(16.0),
+                px(24.0),
+                px(32.0),
+            ]
+        );
+    }
+
+    #[test]
+    fn controls_follow_the_32_36_40_scale() {
+        assert_eq!(control::SM, px(32.0));
+        assert_eq!(control::MD, px(36.0));
+        assert_eq!(control::LG, px(40.0));
+        assert_eq!(control::ICON, px(36.0));
+        assert_eq!(control::MIN_HIT, px(24.0));
+    }
+
+    #[test]
+    fn shell_metrics_match_the_spec() {
+        assert_eq!(layout::SIDEBAR_WIDTH, px(240.0));
+        assert_eq!(layout::MAX_CONTENT, px(1024.0));
+        assert_eq!(layout::PAGE_PADDING, px(32.0));
+        assert_eq!(layout::NUMERIC_WIDTH, px(56.0));
     }
 }
