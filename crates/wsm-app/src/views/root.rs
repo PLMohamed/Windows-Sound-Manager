@@ -2,8 +2,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    Context, Div, Entity, FocusHandle, IntoElement, KeyDownEvent, Render, SharedString, Stateful,
-    Subscription, Window, div,
+    Context, Div, Entity, FocusHandle, IntoElement, KeyDownEvent, Render, Stateful, Subscription,
+    Window, div,
 };
 
 use crate::controller::{DeviceController, PlatformStatus};
@@ -141,17 +141,23 @@ impl Render for RootView {
                             .min_h(theme::space::ZERO)
                             .overflow_y_scroll()
                             .p(theme::layout::PAGE_PADDING)
-                            .child(match active {
-                                Section::Devices => devices::panel(
-                                    &self.devices,
-                                    controller,
-                                    theme,
-                                    &mut self.focus,
-                                    cx,
-                                )
-                                .into_any_element(),
-                                _ => panels::panel(theme, active).into_any_element(),
-                            }),
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(theme::layout::MAX_CONTENT)
+                                    .mx_auto()
+                                    .child(match active {
+                                        Section::Devices => devices::panel(
+                                            &self.devices,
+                                            controller,
+                                            theme,
+                                            &mut self.focus,
+                                            cx,
+                                        )
+                                        .into_any_element(),
+                                        _ => panels::panel(theme, active).into_any_element(),
+                                    }),
+                            ),
                     )
                     .child(status_bar(theme, controller)),
             )
@@ -177,7 +183,7 @@ fn sidebar(
         .flex_col()
         .w(theme::layout::SIDEBAR_WIDTH)
         .h_full()
-        .bg(colors.card)
+        .bg(colors.background)
         .border_r_1()
         .border_color(colors.border)
         .p(theme::space::MD)
@@ -195,8 +201,8 @@ fn sidebar(
                         .justify_center()
                         .size(size::BRAND)
                         .radius(theme::Radius::Md)
-                        .bg(colors.accent)
-                        .text_color(colors.accent_foreground)
+                        .bg(colors.primary)
+                        .text_color(colors.primary_foreground)
                         .text_size(theme::text::XS)
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child("WS"),
@@ -205,6 +211,7 @@ fn sidebar(
                     div()
                         .text_size(theme::text::BASE)
                         .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(colors.foreground)
                         .child("Sound Manager"),
                 ),
         )
@@ -219,90 +226,27 @@ fn nav_item(
     focus: FocusHandle,
     cx: &mut Context<RootView>,
 ) -> Stateful<Div> {
-    let colors = theme.colors;
-    let selected = section == active;
-    let (background, border, foreground, dot) = if selected {
-        (
-            colors.accent,
-            colors.accent,
-            colors.accent_foreground,
-            colors.primary,
-        )
-    } else {
-        (
-            colors.card,
-            colors.card,
-            colors.muted_foreground,
-            colors.input,
-        )
-    };
+    let view = cx.entity();
 
-    div()
-        .id(section.id())
-        .flex()
-        .items_center()
-        .h(theme::control::MD)
-        .gap(theme::space::SM)
-        .px(theme::space::MD)
-        .radius(theme::Radius::Md)
-        .border_1()
-        .border_color(border)
-        .bg(background)
-        .text_size(theme::text::BASE)
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(foreground)
-        .cursor_pointer()
-        .track_focus(&focus)
-        .hover(move |style| {
-            if selected {
-                // Hover must not erase selection. Keep the selected wash and
-                // strengthen its border instead of switching to the neutral
-                // hover surface.
-                style
-                    .bg(colors.accent)
-                    .border_color(colors.primary)
-                    .text_color(colors.accent_foreground)
-            } else {
-                style
-                    .bg(colors.accent)
-                    .border_color(colors.accent)
-                    .text_color(colors.foreground)
-            }
-        })
-        .focus(move |style| style.shadow(theme.focus_ring()))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if this.active != section {
-                this.active = section;
-                cx.notify();
-            }
-        }))
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-            if ui::is_activation(event) {
+    ui::nav_item(section.id(), section.label())
+        .selected(section == active)
+        .focus(focus)
+        .on_press(move |_, cx| {
+            view.update(cx, |this, cx| {
                 if this.active != section {
                     this.active = section;
                     cx.notify();
                 }
-                cx.stop_propagation();
-            }
-        }))
-        .child(
-            div()
-                .flex_none()
-                .size(size::DOT)
-                .radius(theme::Radius::Full)
-                .bg(dot),
-        )
-        .child(section.label())
+            });
+        })
+        .render(&theme)
 }
 
 fn header(theme: Theme, active: Section) -> Div {
-    let colors = theme.colors;
-
     div()
         .px(theme::layout::PAGE_PADDING)
-        .py(theme::space::XL)
-        .border_b_1()
-        .border_color(colors.border)
+        .pt(theme::space::XXL)
+        .pb(theme::space::XL)
         .child(ui::page_header(&theme, active.label(), active.subtitle()))
 }
 
@@ -317,7 +261,6 @@ fn status_bar(theme: Theme, controller: &DeviceController) -> Div {
     div()
         .flex()
         .items_center()
-        .justify_between()
         .h(size::STATUS_BAR)
         .px(theme::space::LG)
         .border_t_1()
@@ -325,8 +268,4 @@ fn status_bar(theme: Theme, controller: &DeviceController) -> Div {
         .text_size(theme::text::XS)
         .text_color(colors.muted_foreground)
         .child(ui::status(&theme, tone, "status-bar-platform", label))
-        .child(SharedString::from(format!(
-            "v{}",
-            env!("CARGO_PKG_VERSION")
-        )))
 }
