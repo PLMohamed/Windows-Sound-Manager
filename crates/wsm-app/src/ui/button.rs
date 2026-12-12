@@ -198,10 +198,7 @@ impl Button {
                 .child(status::spinner(theme, spinner_id))
                 .child(label);
 
-            if let Some(focus) = self.focus {
-                element = element.track_focus(&focus);
-            }
-
+            // A loading button is disabled, so it must leave the tab order too.
             return element;
         }
 

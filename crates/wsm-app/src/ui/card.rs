@@ -88,7 +88,7 @@ impl Card {
                 text_column = text_column.child(
                     div()
                         .truncate()
-                        .text_size(text::BASE)
+                        .text_size(text::XS)
                         .text_color(colors.muted_foreground)
                         .child(description),
                 );
