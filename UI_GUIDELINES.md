@@ -6,139 +6,210 @@ The design system lives in three modules and nothing else:
 
 | Module | Owns |
 |---|---|
-| `crates/wsm-app/src/theme/` | Colors per mode, spacing, type, control sizes, radius, motion, elevation, WCAG math |
-| `crates/wsm-app/src/ui/` | Buttons, sliders, badges, cards, headers, toolbars, status lines, messages, tooltips, focus handles |
-| `crates/wsm-app/src/views/` | Composition only. A view may not contain a literal color, font size, spacing value or duration. |
+| `crates/wsm-app/src/theme/` | shadcn semantic colors per mode, spacing, type, control sizes, radius, motion, elevation, WCAG math |
+| `crates/wsm-app/src/ui/` | Buttons, sliders, badges, cards, nav items, inputs, headers, toolbars, status lines, messages, tooltips, focus handles |
+| `crates/wsm-app/src/views/` | Composition only. A view may not contain a literal color, font size, spacing value, radius or duration. |
 
-If a value is missing, use the nearest token; do not invent one.
+If a value is missing, use the nearest token; do not invent one. A unit test
+walks `src/views` and `src/ui` and fails on `px(...)` literals, `rgb(`/`rgba(`,
+`rounded_`, `rems(` and `Duration::from_millis`.
 
 ---
 
 ## 1. Tokens
 
-### Color roles
+### Color roles (shadcn names)
 
 Named by purpose, never by hue. Views never branch on theme mode.
 
 | Role | Use |
 |---|---|
-| `background` | Page background |
-| `surface`, `surface_hover`, `surface_active` | Cards, rows, and their hover/press states |
-| `border` | Decorative separators and card outlines (no contrast requirement, still visible) |
-| `border_strong` | Meaningful boundaries: inputs, region dividers (≥ 3:1) |
-| `border_focus` | Keyboard focus ring (≥ 3:1, never accent-derived) |
-| `text`, `text_muted`, `text_disabled` | Primary, secondary, disabled text |
-| `on_accent` | Text on an accent fill (≥ 4.5:1 on rest, hover, and pressed) |
-| `on_accent_subtle` | Text on the accent wash; selection and accent badges |
-| `accent`, `accent_hover`, `accent_pressed` | Accent fills |
-| `accent_text` | Accent used as text on the page; always adjusted to clear 4.5:1 |
-| `accent_subtle` | Selected rows and accent badges: mostly surface with a 24% accent wash |
-| `success`, `warning`, `danger` (+ `*_subtle`) | Status |
-| `shadow` | The only elevation color |
+| `background` | Page and sidebar background |
+| `foreground` | Primary text |
+| `card`, `card_foreground` | Cards, rows and raised panels |
+| `primary`, `primary_foreground` | The solid primary action |
+| `primary_hover` | Primary at 90% over the background |
+| `secondary`, `secondary_foreground` | Secondary button and pressed fill |
+| `muted`, `muted_foreground` | Quiet fill, secondary text and metadata |
+| `accent`, `accent_foreground` | Hover fill and selected navigation surface |
+| `destructive`, `destructive_fill`, `destructive_border` | Destructive text, its 10% fill, and the 50% message border |
+| `border` | Decorative separators and card outlines (still ≥ 1.45:1 against the card) |
+| `input` | Meaningful control boundaries (≥ 3:1) |
+| `ring`, `ring_soft` | Focus ring and its 50%-alpha outer glow |
+| `system_accent` | OS accent, used only for the selected-nav bar |
+| `success`, `success_subtle` | Status text and its 10% badge fill |
+| `warning`, `warning_subtle` | Status text and its 10% badge fill |
+| `disabled` | Disabled text; exempt from text contrast, still distinct |
 
 Modes: `Dark`, `Light`, `HighContrast`.
 
-- `Theme::resolve` maps the GPUI window appearance (Light/VibrantLight → Light,
-  Dark/VibrantDark → Dark) and lets the OS high-contrast flag win over both.
-- A system accent is accepted as a fill. `on_accent` is chosen first, then hover
-  and pressed move away from it so the text contrast can only increase. The
-  wash uses `mix(surface, accent, 0.24)`, never the reverse.
-- An accent that is almost the same color as the surface, or whose wash would
-  be less than 1.3:1 away from the surface, falls back to the neutral hover or
-  active surface; the accent dot and border still identify selection.
-- High contrast is not a second brand palette. It maps `COLOR_WINDOW`,
-  `COLOR_WINDOWTEXT`, `COLOR_HIGHLIGHT`, `COLOR_HIGHLIGHTTEXT`, `COLOR_GRAYTEXT`
-  and `COLOR_HOTLIGHT` from the active Windows theme, so both dark and light
-  high-contrast themes work. Selected and unselected nav items use the system
-  highlight and window colors, which are different in a real theme.
+- `Theme::resolve` maps the GPUI window appearance and lets the OS
+  high-contrast flag win over both. It stores the resolved `mode` so components
+  can gate elevation.
+- The system accent only drives `system_accent` (the nav bar). shadcn's
+  `primary` stays neutral, so an arbitrary accent can never make text
+  unreadable.
+- High contrast maps `COLOR_WINDOW`, `COLOR_WINDOWTEXT`, `COLOR_GRAYTEXT`,
+  `COLOR_HIGHLIGHT`, `COLOR_HIGHLIGHTTEXT` and `COLOR_HOTLIGHT`. Destructive
+  and status tones fall back to window text; no new hue is invented.
+- Contrast is enforced by tests, not review. `theme/palette.rs` asserts every
+  section-9 pair at 4.5:1 (text) or 3:1 (input/ring) for Light, Dark and High
+  Contrast, and for the accents `#0078D4`, `#E81123`, `#FFB900`, `#107C10` and
+  `#744DA9`.
+- Separation is also tested: card/background ≥ 1.15:1, border/card ≥ 1.45:1,
+  accent/background ≥ 1.3:1.
+- Disabled text is exempt from WCAG text contrast but stays visually distinct.
 
-Contrast is enforced by tests, not review. Every text pair is asserted at 4.5:1
-and every boundary/focus pair at 3:1 in `theme/palette.rs`. Tests run for:
+### Spacing (4px scale)
 
-- the built-in dark, light and high-contrast palettes;
-- eight real Windows accent colors (`#0078D4`, `#FFB900`, `#8764B8`, `#00B294`,
-  `#E81123`, `#767676`, `#F2F2F2`, `#0A0A0A`) in light and dark;
-- text on accent rest, hover and pressed fills;
-- surface/background ≥ 1.15:1, border/surface ≥ 1.45:1 and selected/unselected
-  surface ≥ 1.3:1 separation.
+`ZERO 0 · XS 4 · SM 8 · MD 12 · LG 16 · XL 24 · XXL 32`
 
-Disabled text is exempt from WCAG text contrast, as the standard allows, but it
-must still be visually distinct from enabled text.
-
-### Spacing (4px grid)
-
-`ZERO 0 · XXS 2 · XS 4 · SM 6 · MD 8 · LG 12 · XL 16 · XXL 24 · XXXL 32`
+There is no 2px or 6px step. Component metrics that need 6px (tooltip vertical
+padding) or 22px (badge height) live in `theme::size`, not in the spacing scale.
 
 ### Type
 
-`MICRO 11 · XS 12 · SM 13 · BASE 14 · LG 16 · DISPLAY 24`
+`XS 12 · BASE 14 · LG 16 · XL 20 · DISPLAY 24`
 
-Weights: 400 body, 500 control labels, 600 headings. Uppercase is reserved for
-micro kickers and badge labels; everything else is sentence case.
+Weights: 400 body, 500 control labels and card titles, 600 headings. No 700.
+There is no uppercase text: sentence case everywhere, including badges and
+device states. Acronyms (`HDMI`, `USB`) and the `WS` brand mark are the only
+uppercase strings.
+
+Roles: page title 24/600, section title 16/600, card title 14/600, button and
+nav label 14/500, body 14/400, helper and badge 12/400–500.
 
 ### Controls and shapes
 
-`XS 24 · SM 28 · MD 32` heights. Minimum interactive target is 24px, the
-Windows desktop floor; rows are at least 32px apart.
+`SM 32 · MD 36 (default) · LG 40` heights; icon buttons 36×36; minimum hit
+target 24px (the Windows desktop floor). Button horizontal padding is 12 / 16 /
+24 for SM / MD / LG; icon-to-label gap is 8.
 
-Dots, bullets, the brand mark and the slider track use `theme::size`. The
-editable volume value uses `theme::layout::NUMERIC_WIDTH`; the slider uses
-`theme::layout::SLIDER_MIN_WIDTH`.
+`theme::size` owns dots (8), message markers (16), badge height (22), badge
+padding (8), brand (32), slider track (6), slider thumb (16), spinner (14),
+nav bar (2×16) and status bar (32).
 
 ### Radius
 
-GPUI has no generic `radius(px)` API, so `theme::radius::Radius` wraps the
-Tailwind suffix methods and is the only radius API views may use:
+GPUI's Tailwind suffixes are 2/4/6/8/12, so shadcn's scale is written exactly
+into `corner_radii`. `RadiusExt` is the only radius API outside `theme/`.
 
-| Token | GPUI suffix | Pixels |
+| Token | Pixels | Used by |
 |---|---|---|
-| `Radius::Md` | `rounded_md` | 6 |
-| `Radius::Lg` | `rounded_lg` | 8 |
-| `Radius::Full` | `rounded_full` | pill |
+| `Radius::Sm` | 6 | Dense controls |
+| `Radius::Md` | 8 | Buttons, inputs, badges, nav items, tooltips, brand |
+| `Radius::Lg` | 10 | Base token, reserved |
+| `Radius::Xl` | 14 | Cards and messages |
+| `Radius::Full` | pill | Dots, slider track and thumb, nav bar |
 
 ### Elevation
 
-Cards use borders, not shadows. The only shadow is
-`Theme::floating_shadow`, for surfaces that genuinely float (tooltips). Flat UI
-is the default.
+- Card: 1px `border` + `Theme::shadow_xs()` in Light only.
+- Outline button and input: 1px `input` border + `shadow_xs()` in Light only.
+- Tooltip: `shadow_md()`, the two-layer shadcn shadow, never in High Contrast.
+- Dark and High Contrast get no `shadow_xs`; elevation would read as a glow.
+- `floating_shadow` no longer exists.
 
 ### Motion
 
-`BASE 180ms` for entrances, `PULSE 1200ms` for the loading dot (eased in and
-out, roughly one breath per cycle). All animation is gated behind
-`Theme::transition(...)`, which returns `None` when Windows reports the user has
-disabled animations. Reduced motion is immediate, not merely faster.
+`HOVER 150ms · MESSAGE 200ms · SPINNER 1000ms (linear, repeat)`
+
+All animation is gated behind `Theme::transition(...)`, which returns `None`
+when Windows reports reduced motion. Reduced motion is immediate, not faster.
+The status dot is static; only spinners animate.
 
 ---
 
 ## 2. Components and states
 
-Every component exposes the same contract where the state applies:
-
 | Component | default | hover | pressed | focused | selected | disabled | loading |
 |---|---|---|---|---|---|---|---|
-| Button (Primary/Secondary/Ghost) | yes | yes | yes | ring | — | excluded from tab order | animated dot, disabled |
-| Slider | yes | yes | — | ring | — | — | — |
-| Nav item | yes | yes, selection preserved | yes (active) | ring | accent wash + dot + border | — | — |
+| Button | yes | yes | yes | ring | — | label kept, not focusable | spinner + label, disabled |
+| Slider | yes | — | — | ring | fill | — | — |
+| Nav item | yes | accent, selection preserved | — | ring | accent + 2×16 system-accent bar | — | — |
 | Badge | yes | — | — | — | — | — | — |
-| Card | yes | — | — | — | default-device badge; border repeats it | — | — |
-| Message | yes | — | — | — | — | — | animated dot |
-| Status line | yes | — | — | — | — | — | animated dot |
+| Card | yes | — | — | — | — | — | — |
+| Message | yes | — | — | — | — | — | spinner marker |
+| Status line | yes | — | — | — | — | — | spinner |
 | Tooltip | yes | — | — | — | — | — | — |
+
+### Button
+
+Variants: `Default`, `Secondary`, `Outline`, `Ghost`, `Destructive`.
+
+- Default: solid `primary` fill, `primary_foreground` label.
+- Secondary: `secondary` fill.
+- Outline: transparent, `input` border, `shadow_xs` in Light.
+- Ghost: transparent until hover.
+- Destructive: transparent with `destructive` text; hover is the 10%
+  `destructive_fill`. It is never a solid red fill.
+- Sizes: SM 32/12, MD 36/16 (default), LG 40/24, Icon 36×36.
+- Label 14/500. Loading replaces the leading content with a 14px spinner and
+  keeps the label; the button becomes disabled.
+- Focus: 3px `ring_soft` glow plus a `ring` border, both drawn as style, so
+  layout never shifts.
+- A focused button that becomes disabled (Refresh) moves focus to the next tab
+  stop in the same handler.
+
+### Badge
+
+Height 22, horizontal padding 8, `Radius::Md`, 12/500, 1px border.
+
+- `Accent` is the secondary badge (used for `Default`).
+- `Neutral` is the outline badge.
+- `Success` and `Warning` put tone text on a 10% tone fill.
+- `Danger` is the destructive badge: destructive text on the 10% fill, never
+  solid red.
+
+### Card
+
+Builder with `header(title, description)`, `header_trailing(...)`,
+`content(...)` and `footer(...)`. Padding 24, slot gap 24, header gap 4. Views
+never add padding to a card. The default-device badge is the signal; no card
+gets an accent border.
+
+### Navigation
+
+`ui::nav_item` renders a 36px row: transparent and 14/500 `muted_foreground`
+when idle, `accent` + `accent_foreground` on hover and when selected. Selection
+adds a 2×16 `system_accent` bar at the leading edge; the bar is an invisible
+spacer when idle so the label never moves. Hovering a selected row keeps the
+selected surface. The old dot is gone.
+
+### Input
+
+36px high, `Radius::Md`, `input` border, 12px horizontal padding, 14px text,
+`shadow_xs` in Light, focus per the button rule. The volume field is 56px wide;
+views attach the numeric editing keys to the returned element.
+
+### Slider
+
+6px `secondary` track (1px `border` in High Contrast), `primary` fill, 16px
+thumb with a 1px `primary` border and `shadow_xs` in Light (white in Light,
+`foreground` in Dark, `primary_foreground` in High Contrast). Focus draws the
+ring around the control because GPUI cannot attach a shadow to the absolutely
+positioned thumb. The keyboard contract is unchanged: arrows 5%, Page Up/Down
+10%, Home/End 0/100, 20 click segments.
+
+### Tooltip
+
+12/400, 12×6 padding, `Radius::Md`, `foreground` fill with `background` text
+(inverted), `shadow_md`. Hover only; see Pending below.
+
+### Message
+
+Card-shaped: 16px tone marker, 14/500 title, 14/400 `muted_foreground` body.
+Only `Kind::Error` colours its border, using the 50% `destructive_border`.
+Fades in over 200ms, gated by reduced motion. Actions are appended as children.
 
 Rules:
 
 - Focus is always visible and drawn as an outer shadow, so it never shifts
   layout.
-- Disabled controls keep their space and their label; they are excluded from
-  hover, press, focus, tab order and keyboard activation.
-- Loading is an animated dot plus a disabled action, never a silent no-op.
-- Hovering the active nav item keeps the selected wash. It only strengthens the
-  border; it never replaces selection with the neutral hover surface.
+- Disabled controls keep their space and label; they leave hover, press, focus,
+  tab order and keyboard activation.
 - One primary action per surface. Destructive actions are never primary and are
   never filled.
-- A default-device accent border is decorative redundancy. The `DEFAULT` badge
-  is the signal; the border must never be the only way to know.
 
 ---
 
@@ -147,79 +218,65 @@ Rules:
 - Every interactive element registers a `FocusHandle` from `FocusBank`. The
   bank marks handles as tab stops; `track_focus` alone only makes an element
   focusable.
-- `RootView` listens for Tab and Shift+Tab on the root element and calls
-  `window.focus_next()` / `focus_prev()`. Key dispatch falls back to the root
-  when nothing is focused, so the first Tab works too. Tab order follows render
-  order: sidebar, content toolbar, rows, status bar (non-interactive).
+- `RootView` listens for Tab and Shift+Tab on the root and calls
+  `window.focus_next()` / `focus_prev()`. Key dispatch falls back to the root,
+  so the first Tab works too. Tab order follows render order: sidebar, content
+  toolbar, rows, status bar (non-interactive).
 - Enter and Space activate buttons and nav items. Modified Space
   (Ctrl/Alt/Win/Fn) is left to shortcuts.
-- Sliders use the Windows keyboard contract: Left/Down and Right/Up change by
-  5%, Page Up/Page Down by 10%, Home and End jump to 0% and 100%.
-- The volume percentage is editable: click it or focus it and type digits;
-  Enter commits, Escape cancels. This replaces the old 20-click `−`/`+` pair.
-- Shortcuts use the Windows convention: Enter confirms, Esc closes the
-  innermost overlay. No overlay exists yet; when one is added, Esc must close it
-  and focus must return to the control that opened it.
-- Drag-and-drop is never the only way to do something: every drag interaction
-  added later needs a menu or keyboard equivalent (see the routing phase).
-- Clicks, double-clicks and right-clicks use the Windows defaults; a
-  right-click context menu is expected on rows once rows become actionable.
-- Tooltips repeat accessible names. Hover changes the cursor only on truly
-  interactive elements.
+- Sliders use the Windows contract: Left/Down and Right/Up 5%, Page Up/Down
+  10%, Home/End 0/100.
+- The volume percentage is editable: click or focus then type digits; Enter
+  commits, Escape cancels, Tab commits and advances.
+- Shortcuts follow Windows: Enter confirms, Esc closes the innermost overlay.
+  No overlay exists yet.
+- Drag-and-drop is never the only way to do something; every drag needs a menu
+  or keyboard equivalent.
+- Clicks, double-clicks and right-clicks use Windows defaults. Tooltips repeat
+  accessible names.
 
 ---
 
 ## 4. Windows and feedback
 
-- The window uses native decorations and native controls; dragging, snapping,
-  maximize and full screen are provided by Windows.
-- Minimum window size is 960×640 (`theme::layout`). Below that the sidebar and
-  device rows stop being usable.
-- Default size is 1180×760. Remembering position and size across launches is
-  phase 6 work (settings persistence), not implemented yet.
-- One window. Multi-window behaviour is undefined and must be designed before
-  it is introduced.
+- Native decorations; dragging, snapping, maximize and full screen are Windows
+  features.
+- Minimum window 960×640; default 1180×760. Remembering position is phase 6.
+- One window; multi-window behaviour is undefined until designed.
+- Shell: sidebar 240px with 12px padding and 4px nav gap; header title 24/600
+  with no kicker and no bottom border; content column max 1024px, centred, with
+  32px page padding and 24px section gaps; status bar 32px showing platform
+  status only.
 
 Feedback hierarchy:
 
 | Mechanism | Use |
 |---|---|
-| Inline message | Default. Loading, empty, error, planned. Stays while the condition holds, next to the action |
+| Inline message | Default. Loading, empty, error, planned. Stays while the condition holds |
 | Tooltip | Explains a control; never the only place information exists |
-| Toast | Background events the user must notice; deferred until such events exist |
-| Modal | Confirmation of a destructive action only. Must name the object and the consequence, with Cancel as the default |
+| Toast | Background events the user must notice; deferred |
+| Modal | Confirmation of a destructive action only; Cancel is the default |
 
-Destructive actions: prefer undo. When undo is not possible, confirm; never
-confirm twice, and never disable Cancel.
-
-Error messages state what failed, why, and what the user can do next. They never
-show raw HRESULTs; those belong in the log.
-
-The platform status appears once, in the global status bar. The devices toolbar
-shows only the endpoint count. The engine is not attached yet, so the UI does
-not claim one is missing in two places.
+Destructive actions: prefer undo, then confirm once, never disable Cancel.
+Errors state what failed, why and what to do next; raw HRESULTs stay in the log.
 
 ---
 
 ## 5. Platform conventions (Windows 11, Fluent)
 
-- Window buttons stay in the native top-right position; no custom title bar.
-- Dialog buttons follow Windows order (OK/Cancel, affirmative first) and the
-  default button is affirmative unless the action is destructive.
-- Menus and settings live where Windows users look: application menu in the
-  title area, settings in its own section reachable from the sidebar.
-- Capitalization: sentence case for labels, titles, messages and buttons.
-  Uppercase only for micro kickers and short badge words (`DEFAULT`, `MUTED`).
-- Ellipsis: `…` belongs only to a command that needs more input before it can
-  run (`Save as…`, `Import…`). It is not a progress indicator. Work in progress
-  uses the animated status dot and a plain label.
-- Terminology is fixed: *endpoint* (Windows audio device), *device*, *session*,
-  *application*, *route*, *route volume*, *device volume*. Route volume and
-  device volume are different concepts and are never called just "volume".
-- Numbers, sizes and dates follow the user's regional format; strings are
-  centralized so localization can replace them later.
-- Placeholder pages never repeat the page header supplied by the shell, and
-  they never show roadmap phase numbers or other internal bookkeeping.
+- Native window buttons; no custom title bar.
+- Dialog buttons follow Windows order; the default is affirmative unless
+  destructive.
+- Menus/settings live where Windows users look; settings is reachable from the
+  sidebar.
+- Capitalization: sentence case everywhere. Acronyms and the `WS` mark aside,
+  no uppercase strings.
+- Ellipsis only for commands that need more input (`Save as…`). Progress is a
+  spinner plus a plain label.
+- Terminology: *endpoint*, *device*, *session*, *application*, *route*, *route
+  volume*, *device volume*. Route and device volume are never just "volume".
+- Numbers, sizes and dates follow the user's regional format.
+- Placeholder pages never repeat the shell header and never show phase numbers.
 
 ---
 
@@ -227,86 +284,76 @@ not claim one is missing in two places.
 
 Guaranteed today:
 
-- Contrast: asserted in unit tests for built-in modes, system accents and both
-  rest and pressed accent fills.
-- High contrast: honors the Windows system colors, including light themes.
-- Focus: visible ring on every keyboard-reachable control, with a Tab order
-  wired on the root element. The keyboard walk itself still needs a manual pass.
-- Color is never the only signal: status lines pair a dot with text, badges
-  carry words, the default device has a badge, meters must expose a number.
-- Reduced motion: honored through `Theme::transition`.
-- Tooltips repeat accessible names; no icon-only action is unlabeled in text.
-- Text scales with the system DPI; all sizes are logical pixels, so 100–200%
-  scaling stays proportional.
+- Contrast asserted for every section-9 pair, both built-in themes, High
+  Contrast and five real accents.
+- High contrast honors Windows system colors, including light themes.
+- Focus: 3px ring plus border on every keyboard-reachable control, with Tab
+  order wired on the root.
+- Color is never the only signal: dots pair with text, badges carry words, the
+  default device has a badge, meters expose a number.
+- Reduced motion honored through `Theme::transition`.
+- Tooltips repeat accessible names; no icon-only action is unlabeled.
+- Text scales with DPI; all sizes are logical pixels.
 
 Known gaps:
 
-- GPUI 0.2.2 exposes no accessibility tree (no `accesskit`, no `aria_*` API), so
-  screen readers cannot announce names, roles or states yet. This is a
-  framework limitation, not a design decision. Text alternatives are the
-  current mitigation; the gap must be closed when GPUI supports it.
-- Right-to-left layout and bidi text are unsupported by GPUI 0.2.2. Layouts
-  must not rely on left-to-right assumptions beyond flex direction, and strings
-  stay centralized.
-- High contrast is read at startup and when the window appearance changes; GPUI
-  does not surface `WM_SETTINGCHANGE`, so a toggle while the app is running may
-  only apply on the next appearance change or launch.
-- The `docs/` tree is gitignored. Accessibility follow-up is tracked in the
-  external working plan, not in a repository file.
+- GPUI 0.2.2 exposes no accessibility tree, so screen readers cannot announce
+  names, roles or states. Framework limitation; text alternatives are the
+  mitigation.
+- RTL/bidi is unsupported by GPUI 0.2.2.
+- High contrast is read at startup and on appearance change; GPUI does not
+  surface `WM_SETTINGCHANGE`, so a live toggle may wait for the next change.
+- Tooltips are hover-only and cannot open on keyboard focus with delay 0.
+- GPUI has no `:focus-visible`, so the ring also appears after a mouse click.
+- GPUI 0.2.2 has no letter-spacing API, so a `-0.01em` tracking step is omitted.
 
-Manual checks required for any UI change (cannot be automated reliably here):
-launch on Windows 11, toggle light/dark and both high-contrast variants, run
-100/150/200% scaling, walk the screen with keyboard only.
+### Unverified on Windows 11 (Pending)
 
-Automated before/after screenshots are captured by
-`.github/workflows/ui-screenshots.yml` on pull requests and attached to the PR
-body. The action runs on a headless Windows runner with no audio endpoints, so
-it proves layout and theme rendering, not device-specific behaviour.
+- Light/Dark/High Contrast visual pass on a real desktop, including 100/150/200%
+  scaling.
+- Keyboard-only walk with a screen reader.
+- Live theme and high-contrast toggling while the app runs.
+- Before/after screenshots for Devices in loaded, loading, empty and error
+  states in all three modes. The CI capture script renders one live frame per
+  run and has no state override, so only the live state can be captured; the
+  rest are Pending.
+- The status spinner is an opacity pulse rather than a rotating arc because
+  GPUI 0.2.2 cannot rotate a `div`. It still runs at 1s linear and is gated by
+  reduced motion.
+- No icon font is bundled: Mute/Set default use text labels instead of Segoe
+  MDL2 glyphs.
 
 ---
 
-## 7. Checklist mapping
+## 7. Deviations from shadcn/ui defaults
 
-| Area | Status |
-|---|---|
-| Platform conventions (native window controls, dialog order, menus, capitalization) | Documented; dialog/menu rules apply when those surfaces exist |
-| Color, type, spacing, radius, elevation, motion tokens by purpose | Met |
-| Light, dark, high contrast, accent | Met (system accent adapted; high contrast maps Windows colors; manual high-contrast pass pending) |
-| Fonts and density | Met (system font, three control heights) |
-| 100–200% scaling, mixed DPI | Scale-correct by construction; manual verification pending |
-| Component states, loading/error/inactive | Met for shipped components |
-| Keyboard, tab order, Enter/Esc | Tab order and activation implemented; manual keyboard walk pending. Esc applies when overlays exist |
-| Context menus, double-click, drag and drop, multi-select | Not implemented yet; rules defined above |
-| Tooltips and cursors | Met for shipped controls |
-| Minimum size, resizing, multi-window | Min size met; multi-window undefined by design |
-| Remember window position/size | Planned (phase 6, `wsm-store`) |
-| Inline/toast/modal/undo rules | Defined; inline implemented, toast/modal deferred |
-| Contrast 4.5:1 / 3:1 | Met and unit-tested, including system accents and pressed fills |
-| Screen-reader names/roles/states | Blocked by GPUI 0.2.2 |
-| Focus visible, not color-only | Met |
-| Reduced motion, text scaling | Met / scale-correct |
-| Terminology, ellipses | Met (ellipsis reserved for commands needing input) |
-| Empty, offline, long-running, large data, crash recovery | Empty/loading/error/planned met; offline and large-data states belong to the feature phases |
-| Translations, RTL, local formats | Strings centralized; RTL blocked by GPUI 0.2.2 |
-| Visual hierarchy, spacing, typography, palette, radius, shadows, whitespace, icons, gradients | Met (one accent, no gradients, no decorative shadows) |
-| Navigation, layout, grouping, containers, responsive, reading width | Met for the shell; responsive below 960px is out of scope for a desktop app |
-| Forms, search, filtering, sorting | No forms yet; rules apply when they arrive |
-| Animations, layout shifts, clickability | Met (no layout-shifting focus, motion gated, slow loading pulse) |
-| Before/after screenshots on pull requests | Automated workflow added; rendering on the CI runner is not verified locally |
+| Token | shadcn | Here | Reason |
+|---|---|---|---|
+| Light `background` | `#ffffff` | `#ececef` | Cards need ≥ 1.15:1 separation on a white card |
+| Light `accent` | `#f4f4f5` | `#cfcfd4` | Selected nav must clear 1.3:1 against the page |
+| Light `border` | `#e4e4e7` | `#c8c8cc` | Must stay visible on white and clear 1.45:1 |
+| Light `input` | `#e4e4e7` | `#6b7280` | Control edges must clear 3:1 |
+| Dark `card` | `#09090b` | `#1d1d21` | Same 1.15:1 separation rule |
+| Dark `border` | `#27272a` | `#3f3f46` | Same 1.45:1 rule |
+| Destructive | solid red + white text | text + 10% fill | Product rule: destructive is never a solid fill |
+| Status text | — | darker/lighter than the raw hue | 4.5:1 on the 10% fill |
+
+Everything else follows shadcn: role names, radius scale, control heights,
+type scale, variant semantics and the two-layer `shadow-md`.
 
 ---
 
 ## 8. Adding a screen
 
-1. If your working copy has the gitignored `docs/` plan, read the matching task;
-   otherwise this file is the tracked source of truth.
+1. If your working copy has the gitignored `docs/` plan, read the matching
+   task; otherwise this file is the source of truth.
 2. Take the theme as a parameter; do not read global state.
-3. Compose `ui::` components; add a component only when it will be reused.
+3. Compose `ui::` components; add one only when it will be reused.
 4. Cover loading, empty, error, disabled and hover/focus in the same change.
 5. Give every interactive element a focus handle from `FocusBank` and a label
    that makes sense without an icon.
-6. Add contrast pairs to the palette test if you introduce a new color role or
-   use a new text-on-fill pair.
+6. Add contrast pairs to the palette test when adding a color role or a new
+   text-on-fill pair.
 7. Run `cargo fmt --all --check`,
    `cargo clippy --workspace --all-targets -- -D warnings`,
-   `cargo test --workspace`, then exercise the screen manually on Windows 11.
+   `cargo test --workspace`, then exercise the screen on Windows 11.
