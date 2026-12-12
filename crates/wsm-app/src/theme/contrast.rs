@@ -33,6 +33,7 @@ pub fn contrast_ratio(a: Rgba, b: Rgba) -> f32 {
 ///
 /// One of the two always clears 4.5:1, so this is the safe choice for
 /// arbitrary accents coming from the operating system.
+#[allow(dead_code)]
 pub fn best_foreground(background: Rgba) -> Rgba {
     let black = gpui::rgb(0x000000);
     let white = gpui::rgb(0xffffff);

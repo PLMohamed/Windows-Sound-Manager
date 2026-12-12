@@ -2,8 +2,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    Context, Div, Entity, FocusHandle, IntoElement, KeyDownEvent, Render, SharedString, Stateful,
-    Subscription, Window, div,
+    Context, Div, Entity, FocusHandle, IntoElement, KeyDownEvent, Render, Stateful, Subscription,
+    Window, div,
 };
 
 use crate::controller::{DeviceController, PlatformStatus};
@@ -111,7 +111,7 @@ impl Render for RootView {
             .flex_row()
             .size_full()
             .bg(theme.colors.background)
-            .text_color(theme.colors.text)
+            .text_color(theme.colors.foreground)
             .on_key_down(|event: &KeyDownEvent, window, _cx| {
                 // GPUI 0.2.2 does not bind Tab itself. A root handler sees the
                 // event even when nothing is focused, because key dispatch
@@ -140,18 +140,24 @@ impl Render for RootView {
                             .flex_1()
                             .min_h(theme::space::ZERO)
                             .overflow_y_scroll()
-                            .p(theme::space::XXXL)
-                            .child(match active {
-                                Section::Devices => devices::panel(
-                                    &self.devices,
-                                    controller,
-                                    theme,
-                                    &mut self.focus,
-                                    cx,
-                                )
-                                .into_any_element(),
-                                _ => panels::panel(theme, active).into_any_element(),
-                            }),
+                            .p(theme::layout::PAGE_PADDING)
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(theme::layout::MAX_CONTENT)
+                                    .mx_auto()
+                                    .child(match active {
+                                        Section::Devices => devices::panel(
+                                            &self.devices,
+                                            controller,
+                                            theme,
+                                            &mut self.focus,
+                                            cx,
+                                        )
+                                        .into_any_element(),
+                                        _ => panels::panel(theme, active).into_any_element(),
+                                    }),
+                            ),
                     )
                     .child(status_bar(theme, controller)),
             )
@@ -177,48 +183,37 @@ fn sidebar(
         .flex_col()
         .w(theme::layout::SIDEBAR_WIDTH)
         .h_full()
-        .bg(colors.surface)
+        .bg(colors.background)
         .border_r_1()
         .border_color(colors.border)
-        .p(theme::space::XL)
-        .gap(theme::space::MD)
+        .p(theme::space::MD)
+        .gap(theme::space::XS)
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(theme::space::LG)
-                .px(theme::space::MD)
-                .py(theme::space::XL)
+                .gap(theme::space::SM)
+                .py(theme::space::SM)
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .justify_center()
                         .size(size::BRAND)
-                        .radius(theme::Radius::Lg)
-                        .bg(colors.accent_subtle)
-                        .text_color(colors.on_accent_subtle)
+                        .radius(theme::Radius::Md)
+                        .bg(colors.primary)
+                        .text_color(colors.primary_foreground)
                         .text_size(theme::text::XS)
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child("WSM"),
+                        .child("WS"),
                 )
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .text_size(theme::text::SM)
-                        .child("Windows Sound")
-                        .child("Manager"),
+                        .text_size(theme::text::BASE)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(colors.foreground)
+                        .child("Sound Manager"),
                 ),
-        )
-        .child(
-            div()
-                .px(theme::space::MD)
-                .pt(theme::space::XL)
-                .pb(theme::space::MD)
-                .text_size(theme::text::MICRO)
-                .text_color(colors.text_muted)
-                .child("WORKSPACE"),
         )
         .children(nav)
         .child(div().flex_1())
@@ -231,95 +226,28 @@ fn nav_item(
     focus: FocusHandle,
     cx: &mut Context<RootView>,
 ) -> Stateful<Div> {
-    let colors = theme.colors;
-    let selected = section == active;
-    let (background, border, foreground, dot) = if selected {
-        (
-            colors.accent_subtle,
-            colors.accent_subtle,
-            colors.on_accent_subtle,
-            colors.accent,
-        )
-    } else {
-        (
-            colors.surface,
-            colors.surface,
-            colors.text_muted,
-            colors.border_strong,
-        )
-    };
+    let view = cx.entity();
 
-    div()
-        .id(section.id())
-        .flex()
-        .items_center()
-        .gap(theme::space::MD)
-        .px(theme::space::LG)
-        .py(theme::space::MD)
-        .radius(theme::Radius::Md)
-        .border_1()
-        .border_color(border)
-        .bg(background)
-        .text_size(theme::text::SM)
-        .text_color(foreground)
-        .cursor_pointer()
-        .track_focus(&focus)
-        .hover(move |style| {
-            if selected {
-                // Hover must not erase selection. Keep the selected wash and
-                // strengthen its border instead of switching to the neutral
-                // hover surface.
-                style
-                    .bg(colors.accent_subtle)
-                    .border_color(colors.accent)
-                    .text_color(colors.on_accent_subtle)
-            } else {
-                style
-                    .bg(colors.surface_hover)
-                    .border_color(colors.surface_hover)
-                    .text_color(colors.text)
-            }
-        })
-        .focus(move |style| style.shadow(theme.focus_ring()))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if this.active != section {
-                this.active = section;
-                cx.notify();
-            }
-        }))
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-            if ui::is_activation(event) {
+    ui::nav_item(section.id(), section.label())
+        .selected(section == active)
+        .focus(focus)
+        .on_press(move |_, cx| {
+            view.update(cx, |this, cx| {
                 if this.active != section {
                     this.active = section;
                     cx.notify();
                 }
-                cx.stop_propagation();
-            }
-        }))
-        .child(
-            div()
-                .flex_none()
-                .size(size::DOT)
-                .radius(theme::Radius::Full)
-                .bg(dot),
-        )
-        .child(section.label())
+            });
+        })
+        .render(&theme)
 }
 
 fn header(theme: Theme, active: Section) -> Div {
-    let colors = theme.colors;
-
     div()
-        .px(theme::space::XXXL)
-        .py(theme::space::XXL)
-        .border_b_1()
-        .border_color(colors.border)
-        .child(ui::page_header(
-            &theme,
-            "WINDOWS SOUND MANAGER",
-            active.label(),
-            active.subtitle(),
-        ))
+        .px(theme::layout::PAGE_PADDING)
+        .pt(theme::space::XXL)
+        .pb(theme::space::XL)
+        .child(ui::page_header(&theme, active.label(), active.subtitle()))
 }
 
 fn status_bar(theme: Theme, controller: &DeviceController) -> Div {
@@ -333,16 +261,11 @@ fn status_bar(theme: Theme, controller: &DeviceController) -> Div {
     div()
         .flex()
         .items_center()
-        .justify_between()
-        .px(theme::space::XXL)
-        .py(theme::space::LG)
+        .h(size::STATUS_BAR)
+        .px(theme::space::LG)
         .border_t_1()
         .border_color(colors.border)
         .text_size(theme::text::XS)
-        .text_color(colors.text_muted)
+        .text_color(colors.muted_foreground)
         .child(ui::status(&theme, tone, "status-bar-platform", label))
-        .child(SharedString::from(format!(
-            "v{}",
-            env!("CARGO_PKG_VERSION")
-        )))
 }

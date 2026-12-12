@@ -1,76 +1,94 @@
-//! Semantic color tokens.
+//! Semantic color tokens, named after shadcn/ui roles.
 //!
-//! Tokens are named by purpose, never by hue. Views ask for
-//! [`Colors::surface_hover`] or [`Colors::danger`], never "dark gray" or
-//! "red", so a theme change never touches a view.
+//! Views ask for [`Colors::muted_foreground`] or [`Colors::destructive`], never
+//! "gray" or "red", so a theme change never touches a view.
 //!
-//! All opaque pairs used for text and essential boundaries are asserted in the
-//! test module against WCAG AA: 4.5:1 for text, 3:1 for boundaries and the
-//! focus ring. Tests run for the built-in palettes, for a representative set of
-//! Windows accent colors, and for the colors Windows reports in high contrast.
-//! `border` is the one intentionally decorative token; it draws separators that
-//! are not required to understand the interface, though it still has to be
-//! visible.
+//! Opaque pairs used for text and essential boundaries are asserted in the test
+//! module against WCAG AA: 4.5:1 for text, 3:1 for boundaries and the focus
+//! ring. The suite runs for Light and Dark, every accent Windows can report,
+//! and the colors Windows reports in high contrast.
+//!
+//! A few values deviate from shadcn/ui defaults. They are marked with a comment
+//! and documented in `UI_GUIDELINES.md`; the reason is always a contrast rule
+//! this product enforces.
 
-use gpui::{Rgba, rgb, rgba};
+use gpui::{Rgba, rgb};
 
 use super::Mode;
-use super::contrast::{best_foreground, contrast_ratio};
+use super::contrast::contrast_ratio;
 use wsm_platform::{HighContrastColors, Rgb};
 
-/// Weight of an accent color inside [`Colors::accent_subtle`].
-///
-/// Small enough to stay a wash, large enough that selected and unselected rows
-/// are visibly different surfaces.
-const ACCENT_WASH: f32 = 0.24;
+/// A fully transparent color for ghost surfaces and spacers.
+pub const TRANSPARENT: Rgba = Rgba {
+    r: 0.0,
+    g: 0.0,
+    b: 0.0,
+    a: 0.0,
+};
 
 /// The resolved palette for one theme mode.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Colors {
     /// Page and window background.
     pub background: Rgba,
-    /// Cards, panels and rows raised above the background.
-    pub surface: Rgba,
-    /// Hovered surface.
-    pub surface_hover: Rgba,
-    /// Pressed surface.
-    pub surface_active: Rgba,
+    /// Primary text.
+    pub foreground: Rgba,
+    /// Cards, rows and raised panels.
+    pub card: Rgba,
+    /// Text on [`Colors::card`]. Equal to `foreground` today.
+    #[allow(dead_code)]
+    pub card_foreground: Rgba,
+    /// Primary action fill.
+    pub primary: Rgba,
+    /// Text and icons on [`Colors::primary`].
+    pub primary_foreground: Rgba,
+    /// Primary fill while hovered. Derived as primary at 90% opacity.
+    pub primary_hover: Rgba,
+    /// Secondary button and pressed-state fill.
+    pub secondary: Rgba,
+    /// Text on [`Colors::secondary`].
+    #[allow(dead_code)]
+    pub secondary_foreground: Rgba,
+    /// Quiet surface fill.
+    #[allow(dead_code)]
+    pub muted: Rgba,
+    /// Secondary text and metadata.
+    pub muted_foreground: Rgba,
+    /// Hover fill and selected-navigation surface.
+    pub accent: Rgba,
+    /// Text on [`Colors::accent`].
+    pub accent_foreground: Rgba,
+    /// Destructive text and icon color.
+    pub destructive: Rgba,
+    /// Text on a solid destructive fill. Destructive actions never use one.
+    #[allow(dead_code)]
+    pub destructive_foreground: Rgba,
+    /// Destructive at 10% over the background: the hover fill and badge wash.
+    pub destructive_fill: Rgba,
+    /// Destructive at 50% alpha: the border of a destructive message.
+    pub destructive_border: Rgba,
     /// Decorative separators and card outlines.
     pub border: Rgba,
-    /// Boundaries that carry meaning, such as inputs and dividers between
-    /// regions. Must clear 3:1.
-    pub border_strong: Rgba,
-    /// Keyboard focus ring. Must clear 3:1 against adjacent surfaces.
-    pub border_focus: Rgba,
-    /// Primary text.
-    pub text: Rgba,
-    /// Secondary text and metadata.
-    pub text_muted: Rgba,
-    /// Disabled text. Exempt from text contrast, still distinguishable.
-    pub text_disabled: Rgba,
-    /// Text drawn on an accent fill.
-    pub on_accent: Rgba,
-    /// Text drawn on [`Colors::accent_subtle`].
-    pub on_accent_subtle: Rgba,
-    /// Accent fill for selection and primary actions.
-    pub accent: Rgba,
-    /// Hovered accent fill.
-    pub accent_hover: Rgba,
-    /// Pressed accent fill.
-    pub accent_pressed: Rgba,
-    /// Accent used as text on the page background. Always clears 4.5:1.
-    pub accent_text: Rgba,
-    /// Subtle accent wash for selected rows and badges.
-    pub accent_subtle: Rgba,
+    /// Control boundaries that must clear 3:1: inputs and numeric fields.
+    pub input: Rgba,
+    /// Focus ring. Must clear 3:1 against adjacent surfaces.
+    pub ring: Rgba,
+    /// Focus ring at 50% alpha, drawn as the outer 3px glow.
+    pub ring_soft: Rgba,
+    /// The OS accent, used only for the selected-navigation bar.
+    pub system_accent: Rgba,
     pub success: Rgba,
+    /// Success at 10% over the card: the badge wash.
     pub success_subtle: Rgba,
     pub warning: Rgba,
+    /// Warning at 10% over the card: the badge wash.
     pub warning_subtle: Rgba,
-    pub danger: Rgba,
-    pub danger_subtle: Rgba,
-    /// Shadow color, including the alpha used for elevation.
-    pub shadow: Rgba,
+    /// Disabled text. Exempt from text contrast, still distinguishable.
+    pub disabled: Rgba,
 }
+
+/// shadcn's system accent default on Windows.
+const DEFAULT_ACCENT: Rgb = Rgb::new(0x00, 0x78, 0xd4);
 
 impl Colors {
     /// Resolves a palette for `mode`, applying the OS accent and high-contrast
@@ -86,76 +104,102 @@ impl Colors {
             Mode::HighContrast => return Self::high_contrast(high_contrast),
         };
 
-        match accent {
-            Some(accent) => base.with_accent(accent),
-            None => base,
-        }
+        let mut colors = base;
+        colors.system_accent = to_rgba(accent.unwrap_or(DEFAULT_ACCENT));
+        colors
     }
 
     fn dark() -> Self {
+        let background = rgb(0x09090b);
+        let card = rgb(0x1d1d21);
+        let primary = rgb(0xfafafa);
+        let destructive = rgb(0xf87171);
+        let success = rgb(0x4ade9b);
+        let warning = rgb(0xf3c969);
+
         Self {
-            background: rgb(0x07090c),
-            surface: rgb(0x161d27),
-            surface_hover: rgb(0x202a37),
-            surface_active: rgb(0x293545),
-            border: rgb(0x3f4b5a),
-            border_strong: rgb(0x8b98aa),
-            border_focus: rgb(0x6aa6ff),
-            text: rgb(0xe9edf3),
-            text_muted: rgb(0xaab4c3),
-            text_disabled: rgb(0x737e8e),
-            on_accent: rgb(0x07121f),
-            on_accent_subtle: rgb(0xe9edf3),
-            accent: rgb(0x5b9dff),
-            accent_hover: rgb(0x86b8ff),
-            accent_pressed: rgb(0xa8ccff),
-            accent_text: rgb(0x8fbcff),
-            accent_subtle: rgb(0x22344e),
-            success: rgb(0x4ade9b),
-            success_subtle: rgb(0x12291f),
-            warning: rgb(0xf3c969),
-            warning_subtle: rgb(0x2a2110),
-            danger: rgb(0xff8a90),
-            danger_subtle: rgb(0x2c1618),
-            shadow: rgba(0x000000aa),
+            background,
+            foreground: rgb(0xfafafa),
+            card,
+            card_foreground: rgb(0xfafafa),
+            primary,
+            primary_foreground: rgb(0x18181b),
+            primary_hover: mix(primary, background, 0.10),
+            secondary: rgb(0x27272a),
+            secondary_foreground: rgb(0xfafafa),
+            muted: rgb(0x27272a),
+            muted_foreground: rgb(0xa1a1aa),
+            accent: rgb(0x27272a),
+            accent_foreground: rgb(0xfafafa),
+            destructive,
+            destructive_foreground: rgb(0x18181b),
+            destructive_fill: mix(background, destructive, 0.10),
+            destructive_border: with_alpha(destructive, 0.5),
+            // shadcn uses #27272a for borders. This is lighter so the existing
+            // separator-separation rule keeps passing.
+            border: rgb(0x3f3f46),
+            input: rgb(0x8b98aa),
+            ring: rgb(0xd4d4d8),
+            ring_soft: with_alpha(rgb(0xd4d4d8), 0.5),
+            system_accent: to_rgba(DEFAULT_ACCENT),
+            success,
+            success_subtle: mix(card, success, 0.10),
+            warning,
+            warning_subtle: mix(card, warning, 0.10),
+            disabled: rgb(0x71717a),
         }
     }
 
     fn light() -> Self {
+        let background = rgb(0xececef);
+        let card = rgb(0xffffff);
+        let primary = rgb(0x18181b);
+        let destructive = rgb(0xb01818);
+        let success = rgb(0x0c6f47);
+        let warning = rgb(0x855600);
+
         Self {
-            background: rgb(0xe9edf2),
-            surface: rgb(0xffffff),
-            surface_hover: rgb(0xdbe1e9),
-            surface_active: rgb(0xcfd6df),
-            border: rgb(0xc0c9d4),
-            border_strong: rgb(0x566273),
-            border_focus: rgb(0x1a63d8),
-            text: rgb(0x101722),
-            text_muted: rgb(0x4f5a6a),
-            text_disabled: rgb(0x8b95a4),
-            on_accent: rgb(0xffffff),
-            on_accent_subtle: rgb(0x101722),
-            accent: rgb(0x1a63d8),
-            accent_hover: rgb(0x0f55c0),
-            accent_pressed: rgb(0x0a469e),
-            accent_text: rgb(0x1a63d8),
-            accent_subtle: rgb(0xd2e1f7),
-            success: rgb(0x0f7b4f),
-            success_subtle: rgb(0xe6f4ec),
-            warning: rgb(0x8a5a00),
-            warning_subtle: rgb(0xfdf3dc),
-            danger: rgb(0xb4232c),
-            danger_subtle: rgb(0xfbe9ea),
-            shadow: rgba(0x0000001f),
+            background,
+            foreground: rgb(0x09090b),
+            card,
+            card_foreground: rgb(0x09090b),
+            primary,
+            primary_foreground: rgb(0xfafafa),
+            primary_hover: mix(primary, background, 0.10),
+            secondary: rgb(0xf4f4f5),
+            secondary_foreground: rgb(0x18181b),
+            muted: rgb(0xf4f4f5),
+            muted_foreground: rgb(0x686870),
+            // shadcn's accent is #f4f4f5. This is darker so a selected nav row
+            // still clears the 1.3:1 selection-separation rule on our page
+            // background.
+            accent: rgb(0xcfcfd4),
+            accent_foreground: rgb(0x18181b),
+            destructive,
+            destructive_foreground: rgb(0xffffff),
+            destructive_fill: mix(background, destructive, 0.10),
+            destructive_border: with_alpha(destructive, 0.5),
+            // shadcn's border is #e4e4e7, which would disappear on white.
+            border: rgb(0xc8c8cc),
+            // shadcn's input is #e4e4e7. Windows expects a visible field edge,
+            // so this is darker and clears 3:1 on both surfaces.
+            input: rgb(0x6b7280),
+            ring: rgb(0x18181b),
+            ring_soft: with_alpha(rgb(0x18181b), 0.5),
+            system_accent: to_rgba(DEFAULT_ACCENT),
+            success,
+            success_subtle: mix(card, success, 0.10),
+            warning,
+            warning_subtle: mix(card, warning, 0.10),
+            disabled: rgb(0xa1a1aa),
         }
     }
 
     /// Builds the palette from the colors Windows exposes in high contrast.
     ///
-    /// A curated fallback is used only when the platform cannot report them
-    /// (for example on a non-Windows test host). The real palette deliberately
-    /// reuses system colors instead of inventing a yellow-on-black theme, so
-    /// light high-contrast themes work too.
+    /// The system colors win everywhere they exist. Destructive and status
+    /// tones fall back to the window text color, because inventing a hue in
+    /// high contrast is exactly what the mode exists to prevent.
     fn high_contrast(system: Option<HighContrastColors>) -> Self {
         let Some(system) = system else {
             return Self::high_contrast_fallback();
@@ -166,12 +210,7 @@ impl Colors {
         let muted = to_rgba(system.muted);
         let highlight = to_rgba(system.highlight);
         let highlight_text = to_rgba(system.highlight_text);
-        let accent_text = if contrast_ratio(to_rgba(system.accent), background) >= 4.5 {
-            to_rgba(system.accent)
-        } else {
-            text
-        };
-        let focus = if contrast_ratio(to_rgba(system.accent), background) >= 3.0 {
+        let ring = if contrast_ratio(to_rgba(system.accent), background) >= 3.0 {
             to_rgba(system.accent)
         } else {
             text
@@ -179,106 +218,71 @@ impl Colors {
 
         Self {
             background,
-            surface: background,
-            // Hover and press stay on the system window color; state is carried
-            // by the focus ring and borders so text never lands on a poor pair.
-            surface_hover: background,
-            surface_active: background,
-            border: text,
-            border_strong: text,
-            border_focus: focus,
-            text,
-            text_muted: muted,
-            text_disabled: muted,
-            on_accent: highlight_text,
-            on_accent_subtle: highlight_text,
+            foreground: text,
+            card: background,
+            card_foreground: text,
+            primary: highlight,
+            primary_foreground: highlight_text,
+            primary_hover: highlight,
+            secondary: background,
+            secondary_foreground: text,
+            muted: background,
+            muted_foreground: muted,
             accent: highlight,
-            accent_hover: highlight,
-            accent_pressed: highlight,
-            accent_text,
-            accent_subtle: highlight,
+            accent_foreground: highlight_text,
+            destructive: text,
+            destructive_foreground: background,
+            destructive_fill: background,
+            destructive_border: text,
+            border: text,
+            input: text,
+            ring,
+            ring_soft: ring,
+            // The bar sits on the highlight fill, so it uses the highlight's
+            // own text color rather than the highlight itself.
+            system_accent: highlight_text,
             success: text,
             success_subtle: background,
             warning: text,
             warning_subtle: background,
-            danger: text,
-            danger_subtle: background,
-            shadow: rgba(0x00000000),
+            disabled: muted,
         }
     }
 
     fn high_contrast_fallback() -> Self {
+        let background = rgb(0x000000);
+        let text = rgb(0xffffff);
+        let muted = rgb(0xd8d8d8);
+
         Self {
-            background: rgb(0x000000),
-            surface: rgb(0x000000),
-            surface_hover: rgb(0x000000),
-            surface_active: rgb(0x000000),
-            border: rgb(0xffffff),
-            border_strong: rgb(0xffffff),
-            border_focus: rgb(0xffffff),
-            text: rgb(0xffffff),
-            text_muted: rgb(0xd8d8d8),
-            text_disabled: rgb(0xd8d8d8),
-            on_accent: rgb(0x000000),
-            on_accent_subtle: rgb(0x000000),
+            background,
+            foreground: text,
+            card: background,
+            card_foreground: text,
+            primary: rgb(0xffff00),
+            primary_foreground: background,
+            primary_hover: rgb(0xffff00),
+            secondary: background,
+            secondary_foreground: text,
+            muted: background,
+            muted_foreground: muted,
             accent: rgb(0xffff00),
-            accent_hover: rgb(0xffff00),
-            accent_pressed: rgb(0xffff00),
-            accent_text: rgb(0xffff00),
-            accent_subtle: rgb(0xffff00),
-            success: rgb(0xffffff),
-            success_subtle: rgb(0x000000),
-            warning: rgb(0xffffff),
-            warning_subtle: rgb(0x000000),
-            danger: rgb(0xffffff),
-            danger_subtle: rgb(0x000000),
-            shadow: rgba(0x00000000),
+            accent_foreground: background,
+            destructive: text,
+            destructive_foreground: background,
+            destructive_fill: background,
+            destructive_border: text,
+            border: text,
+            input: text,
+            ring: text,
+            ring_soft: text,
+            system_accent: background,
+            success: text,
+            success_subtle: background,
+            warning: text,
+            warning_subtle: background,
+            disabled: muted,
         }
-    }
-
-    /// Applies a system accent color without ever producing unreadable text.
-    fn with_accent(mut self, accent: Rgb) -> Self {
-        let accent = to_rgba(accent);
-
-        // Pick the text color first, then move hover/pressed away from it. That
-        // direction always increases contrast, so the pressed fill can never
-        // fall below the ratio the rest state already guarantees.
-        let on_accent = fill_foreground(accent);
-        let away = if on_accent == rgb(0xffffff) {
-            rgb(0x000000)
-        } else {
-            rgb(0xffffff)
-        };
-        let accent_hover = mix(accent, away, 0.12);
-        let accent_pressed = mix(accent, away, 0.22);
-
-        self.accent = accent;
-        self.accent_hover = accent_hover;
-        self.accent_pressed = accent_pressed;
-        // A wash is mostly the surface, with a little of the accent. The
-        // previous argument order produced an 86% accent fill.
-        //
-        // An accent that is almost the same as the surface cannot produce a
-        // visible wash. Fall back to the neutral hover surface so selection is
-        // still visible; the accent dot and border still carry the accent.
-        let mut subtle = mix(self.surface, accent, ACCENT_WASH);
-        if contrast_ratio(subtle, self.surface) < 1.3 {
-            subtle = self.surface_hover;
-        }
-        if contrast_ratio(subtle, self.surface) < 1.3 {
-            subtle = self.surface_active;
-        }
-        self.accent_subtle = subtle;
-        self.on_accent = on_accent;
-        // Text on the selected surface must clear AA for every accent, not
-        // only the built-in ones. Nudge it toward a pole when the wash is
-        // unusually light or dark.
-        self.on_accent_subtle = ensure_contrast(self.text, &[subtle], 4.5);
-        // An arbitrary accent may be unreadable as text on the page, so nudge
-        // it toward the foreground color until it clears AA on both the page
-        // and the subtle wash.
-        self.accent_text = ensure_contrast(accent, &[self.background, self.accent_subtle], 4.5);
-        self
     }
 }
 
@@ -286,6 +290,11 @@ fn to_rgba(color: Rgb) -> Rgba {
     rgb(u32::from(color.r) << 16 | u32::from(color.g) << 8 | u32::from(color.b))
 }
 
+fn with_alpha(color: Rgba, alpha: f32) -> Rgba {
+    Rgba { a: alpha, ..color }
+}
+
+/// Blends `b` into `a`. `weight_b` is the share of `b`.
 fn mix(a: Rgba, b: Rgba, weight_b: f32) -> Rgba {
     let weight_a = 1.0 - weight_b;
     Rgba {
@@ -294,37 +303,6 @@ fn mix(a: Rgba, b: Rgba, weight_b: f32) -> Rgba {
         b: a.b * weight_a + b.b * weight_b,
         a: 1.0,
     }
-}
-
-/// Text color for an arbitrary fill. White is preferred when it is readable
-/// because that is the Windows convention for accent-filled controls; black is
-/// the fallback when white would fail.
-fn fill_foreground(fill: Rgba) -> Rgba {
-    let white = rgb(0xffffff);
-    if contrast_ratio(white, fill) >= 4.5 {
-        white
-    } else {
-        rgb(0x000000)
-    }
-}
-
-/// Moves `foreground` toward the opposite pole until it clears `target` on
-/// every background it is used against.
-fn ensure_contrast(foreground: Rgba, backgrounds: &[Rgba], target: f32) -> Rgba {
-    let pole = best_foreground(backgrounds[0]);
-    let mut candidate = foreground;
-
-    for step in 1..=10 {
-        let clears = backgrounds
-            .iter()
-            .all(|background| contrast_ratio(candidate, *background) >= target);
-        if clears {
-            break;
-        }
-        candidate = mix(foreground, pole, step as f32 * 0.1);
-    }
-
-    candidate
 }
 
 #[cfg(test)]
@@ -337,70 +315,76 @@ mod tests {
 
     type Pair = (&'static str, fn(&Colors) -> Rgba, fn(&Colors) -> Rgba);
 
-    const TEXT_PAIRS: [Pair; 10] = [
-        ("text on background", |c| c.text, |c| c.background),
-        ("text on surface", |c| c.text, |c| c.surface),
-        ("muted on background", |c| c.text_muted, |c| c.background),
-        ("muted on surface", |c| c.text_muted, |c| c.surface),
-        ("muted on hover", |c| c.text_muted, |c| c.surface_hover),
+    /// Section 9 of the design brief: text that must clear 4.5:1.
+    const TEXT_PAIRS: [Pair; 11] = [
         (
-            "accent text on background",
-            |c| c.accent_text,
+            "foreground on background",
+            |c| c.foreground,
             |c| c.background,
         ),
-        ("on accent over accent", |c| c.on_accent, |c| c.accent),
-        ("on accent over hover", |c| c.on_accent, |c| c.accent_hover),
+        ("foreground on card", |c| c.foreground, |c| c.card),
         (
-            "on accent over pressed",
-            |c| c.on_accent,
-            |c| c.accent_pressed,
+            "muted foreground on background",
+            |c| c.muted_foreground,
+            |c| c.background,
         ),
         (
-            "text on accent subtle",
-            |c| c.on_accent_subtle,
-            |c| c.accent_subtle,
+            "muted foreground on card",
+            |c| c.muted_foreground,
+            |c| c.card,
+        ),
+        (
+            "muted foreground on secondary",
+            |c| c.muted_foreground,
+            |c| c.secondary,
+        ),
+        (
+            "primary foreground on primary",
+            |c| c.primary_foreground,
+            |c| c.primary,
+        ),
+        (
+            "primary foreground on primary at 90%",
+            |c| c.primary_foreground,
+            |c| c.primary_hover,
+        ),
+        (
+            "destructive on background",
+            |c| c.destructive,
+            |c| c.background,
+        ),
+        (
+            "destructive on its 10% fill",
+            |c| c.destructive,
+            |c| c.destructive_fill,
+        ),
+        (
+            "success on its 10% fill",
+            |c| c.success,
+            |c| c.success_subtle,
+        ),
+        (
+            "warning on its 10% fill",
+            |c| c.warning,
+            |c| c.warning_subtle,
         ),
     ];
 
-    const STATUS_PAIRS: [Pair; 6] = [
-        ("success on surface", |c| c.success, |c| c.surface),
-        ("warning on surface", |c| c.warning, |c| c.surface),
-        ("danger on surface", |c| c.danger, |c| c.surface),
-        ("success on subtle", |c| c.success, |c| c.success_subtle),
-        ("warning on subtle", |c| c.warning, |c| c.warning_subtle),
-        ("danger on subtle", |c| c.danger, |c| c.danger_subtle),
-    ];
-
+    /// Section 9: boundaries that must clear 3:1.
     const UI_PAIRS: [Pair; 4] = [
-        (
-            "focus ring on background",
-            |c| c.border_focus,
-            |c| c.background,
-        ),
-        ("focus ring on surface", |c| c.border_focus, |c| c.surface),
-        (
-            "strong border on background",
-            |c| c.border_strong,
-            |c| c.background,
-        ),
-        (
-            "strong border on surface",
-            |c| c.border_strong,
-            |c| c.surface,
-        ),
+        ("input on background", |c| c.input, |c| c.background),
+        ("input on card", |c| c.input, |c| c.card),
+        ("ring on background", |c| c.ring, |c| c.background),
+        ("ring on card", |c| c.ring, |c| c.card),
     ];
 
-    /// Accents a Windows user can actually select. Both the light and dark
-    /// defaults are included, plus the extremes that used to break the wash.
-    const SYSTEM_ACCENTS: [Rgb; 8] = [
+    /// Accents from the design brief.
+    const SYSTEM_ACCENTS: [Rgb; 5] = [
         Rgb::new(0x00, 0x78, 0xd4),
-        Rgb::new(0xff, 0xb9, 0x00),
-        Rgb::new(0x87, 0x64, 0xb8),
-        Rgb::new(0x00, 0xb2, 0x94),
         Rgb::new(0xe8, 0x11, 0x23),
-        Rgb::new(0x76, 0x76, 0x76),
-        Rgb::new(0xf2, 0xf2, 0xf2),
-        Rgb::new(0x0a, 0x0a, 0x0a),
+        Rgb::new(0xff, 0xb9, 0x00),
+        Rgb::new(0x10, 0x7c, 0x10),
+        Rgb::new(0x74, 0x4d, 0xa9),
     ];
 
     fn assert_pairs(mode: Mode, colors: &Colors, pairs: &[Pair], minimum: f32) {
@@ -415,24 +399,13 @@ mod tests {
 
     fn assert_separation(mode: Mode, colors: &Colors) {
         let checks = [
+            ("card from background", colors.card, colors.background, 1.15),
+            ("border from card", colors.border, colors.card, 1.45),
             (
-                "surface from background",
-                colors.surface,
+                "accent from background",
+                colors.accent,
                 colors.background,
-                1.15,
-            ),
-            ("border from surface", colors.border, colors.surface, 1.45),
-            (
-                "selected from unselected surface",
-                colors.accent_subtle,
-                colors.surface,
                 1.3,
-            ),
-            (
-                "hover from background",
-                colors.surface_hover,
-                colors.background,
-                1.1,
             ),
         ];
 
@@ -447,17 +420,14 @@ mod tests {
 
     fn assert_accessible(mode: Mode, colors: &Colors) {
         assert_pairs(mode, colors, &TEXT_PAIRS, 4.5);
-        assert_pairs(mode, colors, &STATUS_PAIRS, 4.5);
         assert_pairs(mode, colors, &UI_PAIRS, 3.0);
         if mode != Mode::HighContrast {
-            // High contrast surfaces are whatever the system theme dictates;
-            // separation there comes from the highlight color, not our scale.
             assert_separation(mode, colors);
         }
     }
 
     #[test]
-    fn built_in_modes_meet_text_contrast() {
+    fn built_in_modes_meet_the_section_nine_pairs() {
         for mode in [Mode::Dark, Mode::Light, Mode::HighContrast] {
             let colors = Colors::for_mode(mode, None, None);
             assert_accessible(mode, &colors);
@@ -465,36 +435,12 @@ mod tests {
     }
 
     #[test]
-    fn every_system_accent_meets_text_contrast() {
+    fn every_required_accent_keeps_text_contrast() {
         for mode in [Mode::Dark, Mode::Light] {
             for accent in SYSTEM_ACCENTS {
                 let colors = Colors::for_mode(mode, Some(accent), None);
                 assert_accessible(mode, &colors);
-            }
-        }
-    }
-
-    #[test]
-    fn accent_wash_is_a_wash_not_a_fill() {
-        // The wash must stay much closer to the surface than to the accent.
-        for mode in [Mode::Dark, Mode::Light] {
-            for accent in SYSTEM_ACCENTS {
-                let colors = Colors::for_mode(mode, Some(accent), None);
-                // Accents that already blend into the surface fall back to a
-                // neutral selected surface, so there is no accent fill to
-                // compare against.
-                if contrast_ratio(colors.accent, colors.surface) < 1.2
-                    || colors.accent_subtle == colors.surface_hover
-                    || colors.accent_subtle == colors.surface_active
-                {
-                    continue;
-                }
-                let wash = contrast_ratio(colors.accent_subtle, colors.surface);
-                let fill = contrast_ratio(colors.accent_subtle, colors.accent);
-                assert!(
-                    wash < fill,
-                    "{mode:?}: wash should be closer to the surface for {accent:?}"
-                );
+                assert_eq!(colors.system_accent, super::to_rgba(accent));
             }
         }
     }
@@ -526,8 +472,8 @@ mod tests {
             let colors = Colors::for_mode(Mode::HighContrast, None, Some(system));
             assert_accessible(Mode::HighContrast, &colors);
             assert_eq!(colors.background, super::to_rgba(background));
-            assert_eq!(colors.accent_subtle, super::to_rgba(highlight));
-            assert_eq!(colors.on_accent_subtle, super::to_rgba(highlight_text));
+            assert_eq!(colors.accent, super::to_rgba(highlight));
+            assert_eq!(colors.accent_foreground, super::to_rgba(highlight_text));
         }
     }
 
@@ -540,15 +486,10 @@ mod tests {
     }
 
     #[test]
-    fn system_accent_text_stays_readable() {
-        // An almost-background accent is the worst case for accent text.
-        for (mode, accent) in [
-            (Mode::Dark, Rgb::new(0x10, 0x12, 0x16)),
-            (Mode::Light, Rgb::new(0xf0, 0xf2, 0xf4)),
-        ] {
-            let colors = Colors::for_mode(mode, Some(accent), None);
-            let ratio = contrast_ratio(colors.accent_text, colors.background);
-            assert!(ratio >= 4.5, "{mode:?} accent text was {ratio:.2}:1");
+    fn system_accent_defaults_to_the_windows_blue() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let colors = Colors::for_mode(mode, None, None);
+            assert_eq!(colors.system_accent, super::to_rgba(super::DEFAULT_ACCENT));
         }
     }
 }

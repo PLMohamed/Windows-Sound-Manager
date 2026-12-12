@@ -1,7 +1,7 @@
 //! Status indicators.
 //!
-//! Color is never the only signal: every dot is rendered next to a text label,
-//! and the loading tone also changes shape through motion rather than hue.
+//! Color is never the only signal: every dot is rendered next to a text label.
+//! Loading uses a spinner; passive state dots are static.
 
 use gpui::prelude::*;
 use gpui::{Animation, AnimationExt, AnyElement, Div, ElementId, Rgba, SharedString, div};
@@ -17,46 +17,54 @@ pub enum Tone {
     Success,
     Warning,
     Danger,
-    /// Work in progress. Only this tone animates.
+    /// Work in progress. Uses a spinner instead of a dot.
     Loading,
 }
 
 impl Tone {
-    /// Foreground color for the tone's text and dot.
+    /// Foreground color for the tone's text and marker.
     pub fn color(self, theme: &Theme) -> Rgba {
         let colors = theme.colors;
 
         match self {
-            Self::Neutral => colors.text_muted,
-            Self::Accent => colors.accent_text,
+            Self::Neutral => colors.muted_foreground,
+            Self::Accent | Self::Loading => colors.foreground,
             Self::Success => colors.success,
             Self::Warning => colors.warning,
-            Self::Danger => colors.danger,
-            Self::Loading => colors.accent_text,
+            Self::Danger => colors.destructive,
         }
     }
 }
 
-/// A 6px dot. `id` keeps the loading animation stable across frames, so it
-/// must be unique per rendered dot.
-pub fn dot(theme: &Theme, tone: Tone, id: impl Into<SharedString>) -> AnyElement {
-    let dot = div()
+/// A static 8px dot.
+pub fn dot(theme: &Theme, tone: Tone, _id: impl Into<SharedString>) -> AnyElement {
+    div()
         .flex_none()
         .size(size::DOT)
         .radius(Radius::Full)
-        .bg(tone.color(theme));
+        .bg(tone.color(theme))
+        .into_any_element()
+}
 
-    match (tone, theme.transition(duration::PULSE)) {
-        (Tone::Loading, Some(pulse)) => dot
+/// A 14px spinner. GPUI 0.2.2 cannot rotate a div, so the ring pulses at 30%
+/// to full opacity on a 1s linear loop; reduced motion renders it static.
+pub fn spinner(theme: &Theme, id: impl Into<SharedString>) -> AnyElement {
+    let ring = div()
+        .flex_none()
+        .size(size::SPINNER)
+        .radius(Radius::Full)
+        .border_2()
+        .border_color(theme.colors.system_accent);
+
+    match theme.transition(duration::SPINNER) {
+        Some(spin) => ring
             .with_animation(
                 ElementId::Name(id.into()),
-                Animation::new(pulse)
-                    .repeat()
-                    .with_easing(gpui::ease_in_out),
-                |element, delta| element.opacity(0.4 + 0.6 * delta),
+                Animation::new(spin).repeat().with_easing(gpui::linear),
+                |element, delta| element.opacity(0.3 + 0.7 * delta),
             )
             .into_any_element(),
-        _ => dot.into_any_element(),
+        None => ring.into_any_element(),
     }
 }
 
@@ -67,12 +75,18 @@ pub fn status(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
 ) -> Div {
+    let marker = if tone == Tone::Loading {
+        spinner(theme, id)
+    } else {
+        dot(theme, tone, id)
+    };
+
     div()
         .flex()
         .items_center()
         .gap(space::SM)
         .text_size(text::XS)
         .text_color(tone.color(theme))
-        .child(dot(theme, tone, id))
+        .child(marker)
         .child(label.into())
 }

@@ -60,14 +60,14 @@ pub fn panel(theme: Theme, section: Section) -> Div {
                         div()
                             .mt(space::SM)
                             .flex_none()
-                            .size(size::BULLET)
+                            .size(size::DOT)
                             .radius(Radius::Full)
-                            .bg(theme.colors.accent),
+                            .bg(theme.colors.primary),
                     )
                     .child(
                         div()
-                            .text_size(text::SM)
-                            .text_color(theme.colors.text_muted)
+                            .text_size(text::BASE)
+                            .text_color(theme.colors.muted_foreground)
                             .child(SharedString::from(*item)),
                     )
             })),
@@ -76,7 +76,7 @@ pub fn panel(theme: Theme, section: Section) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(space::XXL)
+        .gap(space::XL)
         .child(
             ui::section_header("Planned capabilities")
                 .description("What this workspace will include when it ships.")

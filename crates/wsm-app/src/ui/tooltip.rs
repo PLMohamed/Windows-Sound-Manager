@@ -6,7 +6,7 @@
 use gpui::prelude::*;
 use gpui::{AnyView, App, Context, IntoElement, Render, SharedString, Window, div};
 
-use crate::theme::{Radius, RadiusExt, Theme, space, text};
+use crate::theme::{Radius, RadiusExt, Theme, size, space, text};
 
 /// The floating label rendered next to a hovered control.
 pub struct Tooltip {
@@ -29,15 +29,13 @@ impl Render for Tooltip {
 
         div()
             .px(space::MD)
-            .py(space::XS)
+            .py(size::TOOLTIP_PADDING_Y)
             .radius(Radius::Md)
-            .border_1()
-            .border_color(colors.border_strong)
-            .bg(colors.surface)
-            .text_color(colors.text)
+            .bg(colors.foreground)
+            .text_color(colors.background)
             .text_size(text::XS)
             .whitespace_nowrap()
-            .shadow(self.theme.floating_shadow())
+            .shadow(self.theme.shadow_md())
             .child(self.text.clone())
     }
 }

@@ -9,42 +9,92 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    App, Div, FocusHandle, FontWeight, KeyDownEvent, Pixels, SharedString, Stateful, Window, div,
+    App, Div, FocusHandle, FontWeight, KeyDownEvent, Pixels, Rgba, SharedString, Stateful, Window,
+    div,
 };
 
-use crate::theme::{Radius, RadiusExt, Theme, control, space, text};
-use crate::ui::{
-    is_activation,
-    status::{self, Tone},
-    tooltip,
-};
+use crate::theme::{Radius, RadiusExt, TRANSPARENT, Theme, control, space, text};
+use crate::ui::{is_activation, status, tooltip};
 
-/// Visual weight of a button.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Visual weight of a button, following shadcn/ui.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(dead_code)]
 pub enum Variant {
-    /// One per surface: the action the user most likely wants.
-    Primary,
-    /// The default: actions that are available but not emphasized.
+    /// The action the user most likely wants. Solid primary fill.
+    #[default]
+    Default,
+    /// A filled but quiet action.
     Secondary,
-    /// Low-emphasis actions inside toolbars and rows.
+    /// A bordered transparent action.
+    Outline,
+    /// A transparent action with no border until hover.
     Ghost,
+    /// A recovery or removal action. Never a solid red fill.
+    Destructive,
 }
 
-/// Control height, following the density scale.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Control height, following the 32/36/40 scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Size {
-    Xs,
+    /// 32px high, 12px horizontal padding.
     Sm,
+    /// 36px high, 16px horizontal padding. The default.
+    #[default]
     Md,
+    /// 40px high, 24px horizontal padding.
+    #[allow(dead_code)]
+    Lg,
+    /// 36×36 square, no horizontal padding.
+    Icon,
 }
 
 impl Size {
+    /// Height, horizontal padding and label size.
     fn metrics(self) -> (Pixels, Pixels, Pixels) {
         match self {
-            Self::Xs => (control::XS, space::MD, text::XS),
-            Self::Sm => (control::SM, space::MD, text::XS),
-            Self::Md => (control::MD, space::LG, text::SM),
+            Self::Sm => (control::SM, space::MD, text::BASE),
+            Self::Md => (control::MD, space::LG, text::BASE),
+            Self::Lg => (control::LG, space::XL, text::BASE),
+            Self::Icon => (control::ICON, space::ZERO, text::BASE),
         }
+    }
+}
+
+/// Background, border and text for a variant at rest.
+fn palette(theme: &Theme, variant: Variant) -> (Rgba, Rgba, Rgba) {
+    let colors = theme.colors;
+
+    match variant {
+        Variant::Default => (colors.primary, colors.primary, colors.primary_foreground),
+        Variant::Secondary => (
+            colors.secondary,
+            colors.secondary,
+            colors.secondary_foreground,
+        ),
+        Variant::Outline => (TRANSPARENT, colors.input, colors.foreground),
+        Variant::Ghost => (TRANSPARENT, TRANSPARENT, colors.foreground),
+        Variant::Destructive => (TRANSPARENT, TRANSPARENT, colors.destructive),
+    }
+}
+
+/// Background, border and text while hovered.
+fn hover_palette(theme: &Theme, variant: Variant) -> (Rgba, Rgba, Rgba) {
+    let colors = theme.colors;
+
+    match variant {
+        Variant::Default => (
+            colors.primary_hover,
+            colors.primary_hover,
+            colors.primary_foreground,
+        ),
+        Variant::Secondary => (colors.accent, colors.accent, colors.accent_foreground),
+        Variant::Outline => (colors.accent, colors.input, colors.foreground),
+        Variant::Ghost => (colors.accent, colors.accent, colors.accent_foreground),
+        Variant::Destructive => (
+            colors.destructive_fill,
+            colors.destructive_fill,
+            colors.destructive,
+        ),
     }
 }
 
@@ -69,7 +119,7 @@ impl Button {
             id: id.into(),
             label: label.into(),
             variant: Variant::Secondary,
-            size: Size::Sm,
+            size: Size::Md,
             loading: false,
             focus: None,
             tooltip: None,
@@ -87,7 +137,9 @@ impl Button {
         self
     }
 
-    /// Appends a progress indicator and disables the button while work runs.
+    /// Shows a spinner before the label and disables the button while work
+    /// runs. The label stays visible; only the leading content becomes the
+    /// spinner.
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
@@ -113,12 +165,10 @@ impl Button {
 
     /// Builds the element. Always call this last.
     pub fn render(self, theme: &Theme) -> Stateful<Div> {
-        let colors = theme.colors;
         let (height, padding, font_size) = self.size.metrics();
-        let disabled = self.loading;
         let loading = self.loading;
-        let loading_id = SharedString::from(format!("{}-loading", self.id));
         let label = self.label;
+        let variant = self.variant;
 
         let mut element = div()
             .id(self.id.clone())
@@ -131,58 +181,46 @@ impl Button {
             .border_1()
             .text_size(font_size)
             .font_weight(FontWeight::MEDIUM)
-            .whitespace_nowrap();
+            .whitespace_nowrap()
+            .px(padding);
 
-        element = element.px(padding);
-
-        if disabled {
-            element = element
-                .bg(if self.variant == Variant::Primary {
-                    colors.surface_active
-                } else {
-                    colors.surface
-                })
-                .border_color(colors.border)
-                .text_color(colors.text_disabled);
-
-            if loading {
-                element = element.child(status::dot(theme, Tone::Loading, loading_id));
-            }
-
-            return element.child(label);
+        if self.size == Size::Icon {
+            element = element.w(height);
         }
 
-        element = match self.variant {
-            Variant::Primary => element
-                .bg(colors.accent)
-                .border_color(colors.accent)
-                .text_color(colors.on_accent),
-            Variant::Secondary => element
-                .bg(colors.surface)
-                .border_color(colors.border_strong)
-                .text_color(colors.text),
-            Variant::Ghost => element
-                .bg(colors.surface)
-                .border_color(colors.surface)
-                .text_color(colors.text_muted),
-        };
+        if loading {
+            let spinner_id = SharedString::from(format!("{}-spinner", self.id));
+            element = element
+                .bg(theme.colors.secondary)
+                .border_color(theme.colors.border)
+                .text_color(theme.colors.disabled)
+                .cursor_default()
+                .child(status::spinner(theme, spinner_id))
+                .child(label);
 
-        let hover = match self.variant {
-            Variant::Primary => (colors.accent_hover, colors.accent_hover),
-            Variant::Secondary => (colors.surface_hover, colors.border_strong),
-            Variant::Ghost => (colors.surface_hover, colors.surface_hover),
-        };
-        let pressed = match self.variant {
-            Variant::Primary => colors.accent_pressed,
-            _ => colors.surface_active,
-        };
+            // A loading button is disabled, so it must leave the tab order too.
+            return element;
+        }
+
+        let (background, border, foreground) = palette(theme, variant);
+        let (hover_background, hover_border, hover_foreground) = hover_palette(theme, variant);
         let theme = *theme;
+        let colors = theme.colors;
 
         element = element
+            .bg(background)
+            .border_color(border)
+            .text_color(foreground)
+            .shadow(theme.shadow_xs())
             .cursor_pointer()
-            .hover(move |style| style.bg(hover.0).border_color(hover.1))
-            .active(move |style| style.bg(pressed))
-            .focus(move |style| style.shadow(theme.focus_ring()));
+            .hover(move |style| {
+                style
+                    .bg(hover_background)
+                    .border_color(hover_border)
+                    .text_color(hover_foreground)
+            })
+            .active(move |style| style.bg(colors.secondary))
+            .focus(move |style| style.shadow(theme.focus_ring()).border_color(colors.ring));
 
         if let Some(focus) = self.focus {
             element = element.track_focus(&focus);

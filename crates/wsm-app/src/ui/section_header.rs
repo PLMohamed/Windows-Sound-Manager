@@ -1,8 +1,8 @@
 //! Section and page headers.
 //!
 //! Two levels only: a page header for the section title, and a quieter group
-//! header for lists inside a page. Both use sentence case; uppercase is
-//! reserved for the small kicker label.
+//! header for lists inside a page. Both use sentence case; the design system
+//! has no uppercase text.
 
 use gpui::prelude::*;
 use gpui::{Div, FontWeight, SharedString, div};
@@ -23,11 +23,11 @@ impl SectionHeader {
 
     pub fn render(self, theme: &Theme) -> Div {
         let colors = theme.colors;
-        let mut header = div().flex().flex_col().gap(space::XXS).child(
+        let mut header = div().flex().flex_col().gap(space::XS).child(
             div()
-                .text_size(text::BASE)
+                .text_size(text::LG)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.text)
+                .text_color(colors.foreground)
                 .child(self.title),
         );
 
@@ -35,7 +35,7 @@ impl SectionHeader {
             header = header.child(
                 div()
                     .text_size(text::XS)
-                    .text_color(colors.text_muted)
+                    .text_color(colors.muted_foreground)
                     .child(description),
             );
         }
@@ -52,10 +52,11 @@ pub fn section_header(title: impl Into<SharedString>) -> SectionHeader {
     }
 }
 
-/// The page-level header used by placeholder and feature pages.
+/// The page-level header used by feature and placeholder pages.
+///
+/// The shell supplies the title and description; there is no kicker above it.
 pub fn page_header(
     theme: &Theme,
-    kicker: impl Into<SharedString>,
     title: impl Into<SharedString>,
     description: impl Into<SharedString>,
 ) -> Div {
@@ -67,23 +68,16 @@ pub fn page_header(
         .gap(space::SM)
         .child(
             div()
-                .text_size(text::MICRO)
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.accent_text)
-                .child(kicker.into()),
-        )
-        .child(
-            div()
                 .text_size(text::DISPLAY)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.text)
+                .text_color(colors.foreground)
                 .child(title.into()),
         )
         .child(
             div()
-                .max_w(layout::READING_WIDTH)
-                .text_size(text::SM)
-                .text_color(colors.text_muted)
+                .max_w(layout::MAX_CONTENT)
+                .text_size(text::BASE)
+                .text_color(colors.muted_foreground)
                 .child(description.into()),
         )
 }
