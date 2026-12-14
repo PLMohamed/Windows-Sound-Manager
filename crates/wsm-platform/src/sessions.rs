@@ -1,12 +1,46 @@
-//! WASAPI audio session discovery and per-application controls.
+//! WASAPI audio session discovery, application identity, and icons.
 //!
-//! COM work happens on the platform worker thread that owns the COM apartment.
-//! The domain only sees owned [`wsm_core::AudioSession`] values. The pure
-//! mapping helpers in this module are compiled and tested on every platform.
+//! COM and shell work happens on the platform worker thread that owns the COM
+//! apartment. The domain only sees owned [`wsm_core`] values; icons are passed
+//! as raw BGRA pixels and turned into GPU images by the UI crate.
+//!
+//! The pure helpers in this module are compiled and tested on every platform.
 
 use std::collections::HashSet;
+use std::path::Path;
 
-use wsm_core::{ApplicationId, AudioSession, SessionId, SessionState, fnv1a64};
+use wsm_core::{
+    AppIdentity, ApplicationId, AudioApplication, AudioSession, SessionId, SessionState, fnv1a64,
+};
+
+/// A decoded application icon, in BGRA order and top-down rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppIcon {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
+}
+
+/// An icon keyed by the application's stable icon path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApplicationIcon {
+    pub key: String,
+    pub icon: AppIcon,
+}
+
+/// Everything the applications view needs from one enumeration.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionSnapshot {
+    pub sessions: Vec<AudioSession>,
+    pub applications: Vec<AudioApplication>,
+}
+
+/// One enumeration result, including icons extracted for the first time.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SessionEnumeration {
+    pub snapshot: SessionSnapshot,
+    pub icons: Vec<ApplicationIcon>,
+}
 
 /// Derives the stable session ID from the WASAPI instance identifier.
 ///
@@ -28,12 +62,37 @@ pub fn session_state_from_raw(raw: i32) -> SessionState {
     }
 }
 
-/// Provisional application ID until identity resolution exists (task 02-02).
-fn application_id_for_process(process_id: u32, is_system: bool) -> ApplicationId {
-    if is_system {
-        return ApplicationId::new(fnv1a64("system:sounds"));
+/// The stable key an application identity is hashed from.
+///
+/// Paths are lowercased because Windows compares executable paths
+/// case-insensitively; an AUMID is already a stable package identifier.
+#[must_use]
+pub fn identity_key(identity: &AppIdentity) -> Option<String> {
+    match identity {
+        AppIdentity::Executable { path, .. } => {
+            Some(format!("path:{}", path.to_string_lossy().to_lowercase()))
+        }
+        AppIdentity::Packaged { aumid, .. } => Some(format!("aumid:{}", aumid.to_lowercase())),
+        AppIdentity::System { .. } => Some("system:sounds".to_owned()),
+        AppIdentity::Unknown => None,
     }
-    ApplicationId::new(fnv1a64(&format!("process:{process_id}")))
+}
+
+/// Stable application ID for an identity, or `None` for unknown processes.
+#[must_use]
+pub fn stable_application_id(identity: &AppIdentity) -> Option<ApplicationId> {
+    identity_key(identity).map(|key| ApplicationId::new(fnv1a64(&key)))
+}
+
+/// Fallback display name taken from the executable file stem.
+#[must_use]
+pub fn executable_stem(path: &Path) -> Option<String> {
+    let file = path.file_name()?.to_string_lossy();
+    let stem = file
+        .rsplit_once('.')
+        .map_or(file.as_ref(), |(stem, _)| stem);
+
+    (!stem.is_empty()).then(|| stem.to_owned())
 }
 
 /// Drops duplicate sessions that surface on more than one endpoint and returns
@@ -62,29 +121,68 @@ pub(crate) use unsupported_sessions::UnsupportedSessions as SessionsBackend;
 
 #[cfg(windows)]
 mod windows_sessions {
+    use std::collections::{HashMap, HashSet};
     use std::ffi::c_void;
+    use std::mem::size_of;
+    use std::path::PathBuf;
+    use std::ptr;
 
+    use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE};
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
+        DeleteDC, DeleteObject, HDC, HGDIOBJ, RGBQUAD, SelectObject,
+    };
     use windows::Win32::Media::Audio::{
         DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2,
         IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eRender,
     };
+    use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
-    use windows::core::{IUnknown, Interface, PWSTR};
-    use wsm_core::{AudioSession, DeviceId, MuteState, ProcessId, SessionState, Volume};
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
+    use windows::Win32::UI::Shell::{
+        SHFILEINFOW, SHGFI_DISPLAYNAME, SHGFI_ICON, SHGFI_SMALLICON, SHGetFileInfoW,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DestroyIcon, DrawIconEx, HICON};
+    use windows::core::{IUnknown, Interface, PCWSTR, PWSTR};
+    use wsm_core::{
+        AppIdentity, ApplicationId, AudioApplication, AudioSession, DeviceId, MuteState, ProcessId,
+        SessionState, Volume, fnv1a64,
+    };
 
     use super::{
-        application_id_for_process, normalize_sessions, session_state_from_raw, stable_session_id,
+        AppIcon, ApplicationIcon, SessionEnumeration, SessionSnapshot, executable_stem,
+        normalize_sessions, session_state_from_raw, stable_application_id, stable_session_id,
     };
     use crate::PlatformError;
     use crate::devices::stable_device_id;
 
-    /// Owns the COM objects needed to enumerate sessions on render endpoints.
+    /// Size of a decoded icon in pixels. 32px covers 200% scaling for a 16px
+    /// display slot, so the UI can downscale without blurring.
+    const ICON_SIZE: i32 = 32;
+
+    /// A resolved process identity and the icon source it was derived from.
+    struct ProcessIdentity {
+        application_id: ApplicationId,
+        identity: AppIdentity,
+        executable: Option<String>,
+    }
+
+    /// Owns the COM objects and caches needed to enumerate sessions.
     ///
     /// The backend keeps its own device enumerator so session discovery does
     /// not depend on the device snapshot's cache; both live on the platform
     /// worker thread.
     pub(crate) struct WindowsSessions {
         enumerator: IMMDeviceEnumerator,
+        /// Identity cache keyed by process ID; pruned when a process stops
+        /// appearing in the session list.
+        processes: HashMap<u32, ProcessIdentity>,
+        /// Icon cache keyed by executable path. A failed extraction is cached
+        /// as `None` so protected processes are not probed every second.
+        icons: HashMap<String, Option<AppIcon>>,
     }
 
     impl WindowsSessions {
@@ -97,10 +195,14 @@ mod windows_sessions {
                         PlatformError::from_windows("CoCreateInstance(MMDeviceEnumerator)", error)
                     })?;
 
-            Ok(Self { enumerator })
+            Ok(Self {
+                enumerator,
+                processes: HashMap::new(),
+                icons: HashMap::new(),
+            })
         }
 
-        pub(crate) fn enumerate(&mut self) -> Result<Vec<AudioSession>, PlatformError> {
+        pub(crate) fn enumerate(&mut self) -> Result<SessionEnumeration, PlatformError> {
             // Only active render endpoints can own a playing session. Inactive
             // endpoints have nothing to report and activating them can wake
             // stale drivers.
@@ -116,7 +218,7 @@ mod windows_sessions {
                 PlatformError::from_windows("IMMDeviceCollection::GetCount", error)
             })?;
 
-            let mut sessions = Vec::new();
+            let mut raw_sessions = Vec::new();
             for index in 0..count {
                 let device: IMMDevice = match unsafe { collection.Item(index) } {
                     Ok(device) => device,
@@ -136,21 +238,133 @@ mod windows_sessions {
                 let device_id = stable_device_id(&endpoint_id);
 
                 match endpoint_sessions(&device, device_id) {
-                    Ok(mut found) => sessions.append(&mut found),
+                    Ok(mut found) => raw_sessions.append(&mut found),
                     Err(error) => {
                         tracing::warn!(%error, %device_id, "skipping endpoint sessions");
                     }
                 }
             }
 
-            Ok(normalize_sessions(sessions))
+            let visible: HashSet<u32> = raw_sessions
+                .iter()
+                .map(|session| session.process_id)
+                .collect();
+            self.processes
+                .retain(|process_id, _| visible.contains(process_id));
+            for process_id in &visible {
+                self.processes
+                    .entry(*process_id)
+                    .or_insert_with(|| resolve_process(*process_id));
+            }
+
+            let mut sessions = Vec::with_capacity(raw_sessions.len());
+            for raw in raw_sessions {
+                let resolved = &self.processes[&raw.process_id];
+                let application_id = if raw.is_system {
+                    ApplicationId::new(fnv1a64("system:sounds"))
+                } else {
+                    resolved.application_id
+                };
+
+                sessions.push(AudioSession {
+                    id: raw.id,
+                    application_id,
+                    device_id: raw.device_id,
+                    state: raw.state,
+                    volume: raw.volume,
+                    mute: raw.mute,
+                    process_id: ProcessId::new(raw.process_id),
+                    session_identifier: raw.session_identifier,
+                    instance_id: raw.instance_id,
+                    is_system: raw.is_system,
+                });
+            }
+            let sessions = normalize_sessions(sessions);
+
+            let mut applications = Vec::new();
+            let mut seen_applications = HashSet::new();
+            let mut icons = Vec::new();
+            for session in &sessions {
+                if !seen_applications.insert(session.application_id) {
+                    continue;
+                }
+
+                let resolved = self
+                    .processes
+                    .get(&session.process_id.get())
+                    .filter(|_| !session.is_system);
+
+                let (identity, executable) = match resolved {
+                    Some(resolved) => (resolved.identity.clone(), resolved.executable.clone()),
+                    None => (system_identity(), None),
+                };
+                let icon_key = executable.as_deref().map(str::to_lowercase);
+                if let Some(path) = &executable {
+                    self.extract_icon(path, &mut icons);
+                }
+
+                applications.push(AudioApplication {
+                    id: session.application_id,
+                    process_id: session.process_id,
+                    identity,
+                    is_system: session.is_system,
+                    icon_key,
+                });
+            }
+
+            applications.sort_by(|left, right| {
+                left.identity
+                    .display_name()
+                    .to_lowercase()
+                    .cmp(&right.identity.display_name().to_lowercase())
+                    .then_with(|| left.id.cmp(&right.id))
+            });
+
+            Ok(SessionEnumeration {
+                snapshot: SessionSnapshot {
+                    sessions,
+                    applications,
+                },
+                icons,
+            })
         }
+
+        /// Extracts and caches the icon for `path`, emitting it only the first
+        /// time it is decoded.
+        fn extract_icon(&mut self, path: &str, icons: &mut Vec<ApplicationIcon>) {
+            let key = path.to_lowercase();
+            if self.icons.contains_key(&key) {
+                return;
+            }
+
+            let icon = icon_from_path(path);
+            if let Some(icon) = &icon {
+                icons.push(ApplicationIcon {
+                    key: key.clone(),
+                    icon: icon.clone(),
+                });
+            }
+            self.icons.insert(key, icon);
+        }
+    }
+
+    /// A session as read from COM, before identity resolution.
+    struct RawSession {
+        id: wsm_core::SessionId,
+        device_id: DeviceId,
+        state: SessionState,
+        volume: Volume,
+        mute: MuteState,
+        process_id: u32,
+        session_identifier: String,
+        instance_id: String,
+        is_system: bool,
     }
 
     fn endpoint_sessions(
         device: &IMMDevice,
         device_id: DeviceId,
-    ) -> Result<Vec<AudioSession>, PlatformError> {
+    ) -> Result<Vec<RawSession>, PlatformError> {
         // SAFETY: the device is valid on the platform worker thread.
         let manager: IAudioSessionManager2 =
             unsafe { device.Activate(CLSCTX_ALL, None) }.map_err(|error| {
@@ -191,7 +405,7 @@ mod windows_sessions {
         enumerator: &IAudioSessionEnumerator,
         index: i32,
         device_id: DeviceId,
-    ) -> Result<Option<AudioSession>, PlatformError> {
+    ) -> Result<Option<RawSession>, PlatformError> {
         // SAFETY: `index` is within the reported count and the enumerator is
         // live on this thread.
         let control = unsafe { enumerator.GetSession(index) }.map_err(|error| {
@@ -241,16 +455,14 @@ mod windows_sessions {
         )?;
 
         let (volume, mute) = read_session_level(&control);
-        let id = stable_session_id(&instance_id);
 
-        Ok(Some(AudioSession {
-            id,
-            application_id: application_id_for_process(process_id, is_system),
+        Ok(Some(RawSession {
+            id: stable_session_id(&instance_id),
             device_id,
             state,
             volume,
             mute,
-            process_id: ProcessId::new(process_id),
+            process_id: if is_system { 0 } else { process_id },
             session_identifier,
             instance_id,
             is_system,
@@ -283,6 +495,269 @@ mod windows_sessions {
         )
     }
 
+    fn resolve_process(process_id: u32) -> ProcessIdentity {
+        let Some(handle) = open_process(process_id) else {
+            return unknown_identity(process_id);
+        };
+
+        let Some(executable) = image_path(handle.0) else {
+            return unknown_identity(process_id);
+        };
+
+        let aumid = application_user_model_id(handle.0);
+        let display_name = display_name(&executable)
+            .or_else(|| executable_stem(&PathBuf::from(&executable)))
+            .unwrap_or_else(|| "Unknown application".to_owned());
+
+        let identity = match aumid {
+            Some(aumid) => AppIdentity::Packaged {
+                display_name,
+                aumid,
+            },
+            None => AppIdentity::Executable {
+                name: display_name,
+                path: PathBuf::from(&executable),
+            },
+        };
+
+        let application_id = stable_application_id(&identity)
+            .unwrap_or_else(|| ApplicationId::new(fnv1a64(&format!("unknown:{process_id}"))));
+
+        ProcessIdentity {
+            application_id,
+            identity,
+            executable: Some(executable),
+        }
+    }
+
+    fn system_identity() -> AppIdentity {
+        AppIdentity::System {
+            name: "System sounds".to_owned(),
+        }
+    }
+
+    fn unknown_identity(process_id: u32) -> ProcessIdentity {
+        ProcessIdentity {
+            application_id: ApplicationId::new(fnv1a64(&format!("unknown:{process_id}"))),
+            identity: AppIdentity::Unknown,
+            executable: None,
+        }
+    }
+
+    /// Owning wrapper that closes the process handle on drop.
+    struct ProcessHandle(HANDLE);
+
+    impl Drop for ProcessHandle {
+        fn drop(&mut self) {
+            // SAFETY: the handle was opened by `OpenProcess` and is closed once.
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+
+    fn open_process(process_id: u32) -> Option<ProcessHandle> {
+        // SAFETY: the requested access is the least privilege needed to read
+        // the image path and the AUMID.
+        unsafe {
+            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id)
+                .ok()
+                .map(ProcessHandle)
+        }
+    }
+
+    fn image_path(handle: HANDLE) -> Option<String> {
+        let mut buffer = vec![0u16; 1024];
+        let mut length = u32::try_from(buffer.len()).ok()?;
+
+        // SAFETY: the buffer is writable for `length` UTF-16 code units and the
+        // handle is valid for the duration of the call.
+        unsafe {
+            QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                PWSTR::from_raw(buffer.as_mut_ptr()),
+                &mut length,
+            )
+        }
+        .ok()?;
+
+        Some(String::from_utf16_lossy(
+            &buffer[..usize::try_from(length).ok()?],
+        ))
+    }
+
+    fn application_user_model_id(handle: HANDLE) -> Option<String> {
+        let mut length = 0u32;
+        // SAFETY: a null buffer is the documented way to ask for the required
+        // length; the handle is valid for the duration of both calls.
+        let first = unsafe { GetApplicationUserModelId(handle, &mut length, None) };
+        if first != windows::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER || length == 0 {
+            return None;
+        }
+
+        let mut buffer = vec![0u16; usize::try_from(length).ok()?];
+        // SAFETY: the buffer holds `length` UTF-16 code units as reported by
+        // the first call, and the handle is still valid.
+        let second = unsafe {
+            GetApplicationUserModelId(
+                handle,
+                &mut length,
+                Some(PWSTR::from_raw(buffer.as_mut_ptr())),
+            )
+        };
+        if second != ERROR_SUCCESS {
+            return None;
+        }
+
+        let text = String::from_utf16_lossy(&buffer[..usize::try_from(length).ok()?]);
+        let trimmed = text.trim_end_matches('\0').trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    }
+
+    fn display_name(executable: &str) -> Option<String> {
+        let wide = wide_null(executable);
+        let mut info = SHFILEINFOW::default();
+
+        // SAFETY: `wide` is NUL-terminated, `info` is a writable SHFILEINFOW of
+        // the reported size, and no icon is requested here.
+        let result = unsafe {
+            SHGetFileInfoW(
+                PCWSTR::from_raw(wide.as_ptr()),
+                windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
+                Some(&mut info),
+                u32::try_from(size_of::<SHFILEINFOW>()).ok()?,
+                SHGFI_DISPLAYNAME,
+            )
+        };
+        if result == 0 {
+            return None;
+        }
+
+        let name = from_wide(&info.szDisplayName);
+        (!name.trim().is_empty()).then_some(name)
+    }
+
+    fn icon_from_path(executable: &str) -> Option<AppIcon> {
+        let wide = wide_null(executable);
+        let mut info = SHFILEINFOW::default();
+
+        // SAFETY: `wide` is NUL-terminated and `info` is a writable SHFILEINFOW
+        // of the reported size.
+        let result = unsafe {
+            SHGetFileInfoW(
+                PCWSTR::from_raw(wide.as_ptr()),
+                windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
+                Some(&mut info),
+                u32::try_from(size_of::<SHFILEINFOW>()).ok()?,
+                SHGFI_ICON | SHGFI_SMALLICON,
+            )
+        };
+        if result == 0 || info.hIcon.0.is_null() {
+            return None;
+        }
+
+        let icon = render_icon(info.hIcon);
+        // SAFETY: `SHGetFileInfoW` returned an icon the caller must destroy.
+        unsafe {
+            let _ = DestroyIcon(info.hIcon);
+        }
+        icon
+    }
+
+    /// Draws a shell icon into a 32-bit DIB so the alpha channel is preserved.
+    fn render_icon(hicon: HICON) -> Option<AppIcon> {
+        let header = BITMAPINFOHEADER {
+            biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).ok()?,
+            biWidth: ICON_SIZE,
+            // Negative height requests top-down rows.
+            biHeight: -ICON_SIZE,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..BITMAPINFOHEADER::default()
+        };
+        let info = BITMAPINFO {
+            bmiHeader: header,
+            bmiColors: [RGBQUAD::default()],
+        };
+
+        let mut bits: *mut c_void = ptr::null_mut();
+        // SAFETY: `info` is a valid BITMAPINFO and `bits` receives the pixel
+        // pointer for the returned bitmap.
+        let bitmap =
+            unsafe { CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0) }.ok()?;
+        if bits.is_null() {
+            // SAFETY: the bitmap was created above and is not used further.
+            unsafe {
+                let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            }
+            return None;
+        }
+
+        // SAFETY: the device context is created for this draw and released
+        // below.
+        let dc: HDC = unsafe { CreateCompatibleDC(None) };
+        if dc.0.is_null() {
+            // SAFETY: the bitmap was created above and is not used further.
+            unsafe {
+                let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            }
+            return None;
+        }
+
+        // SAFETY: both handles are valid and belong to this thread.
+        let previous = unsafe { SelectObject(dc, HGDIOBJ(bitmap.0)) };
+        // SAFETY: the DIB is zeroed, the icon is valid, and DI_NORMAL applies
+        // the icon's own mask and alpha.
+        let drawn =
+            unsafe { DrawIconEx(dc, 0, 0, hicon, ICON_SIZE, ICON_SIZE, 0, None, DI_NORMAL) };
+
+        let mut data = vec![0u8; usize::try_from(ICON_SIZE * ICON_SIZE * 4).ok()?];
+        if drawn.is_ok() {
+            // SAFETY: `bits` points at `data.len()` bytes owned by the DIB
+            // section selected into the device context.
+            unsafe {
+                ptr::copy_nonoverlapping(bits.cast::<u8>(), data.as_mut_ptr(), data.len());
+            }
+        }
+
+        // SAFETY: these are the matching releases for the calls above, made in
+        // reverse order on the same thread.
+        unsafe {
+            SelectObject(dc, previous);
+            let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            let _ = DeleteDC(dc);
+        }
+        drawn.ok()?;
+
+        // Icons without an alpha channel come back fully transparent; treat
+        // them as opaque so they stay visible on every theme.
+        if data.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 0) {
+            for pixel in data.as_chunks_mut::<4>().0 {
+                pixel[3] = 255;
+            }
+        }
+
+        Some(AppIcon {
+            width: u32::try_from(ICON_SIZE).ok()?,
+            height: u32::try_from(ICON_SIZE).ok()?,
+            bgra: data,
+        })
+    }
+
+    fn wide_null(value: &str) -> Vec<u16> {
+        value.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn from_wide(buffer: &[u16]) -> String {
+        let length = buffer
+            .iter()
+            .position(|unit| *unit == 0)
+            .unwrap_or(buffer.len());
+        String::from_utf16_lossy(&buffer[..length])
+    }
+
     fn endpoint_id(device: &IMMDevice) -> Result<String, PlatformError> {
         // SAFETY: the device is valid; `GetId` returns a CoTaskMem-allocated
         // NUL-terminated UTF-16 string owned by the caller.
@@ -310,7 +785,7 @@ mod windows_sessions {
 
 #[cfg(not(windows))]
 mod unsupported_sessions {
-    use wsm_core::AudioSession;
+    use super::SessionEnumeration;
 
     use crate::PlatformError;
 
@@ -321,7 +796,7 @@ mod unsupported_sessions {
             Ok(Self)
         }
 
-        pub(crate) fn enumerate(&mut self) -> Result<Vec<AudioSession>, PlatformError> {
+        pub(crate) fn enumerate(&mut self) -> Result<SessionEnumeration, PlatformError> {
             Err(PlatformError::Unsupported(
                 "WASAPI session discovery is only available on Windows",
             ))
@@ -331,9 +806,14 @@ mod unsupported_sessions {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_sessions, session_state_from_raw, stable_session_id};
+    use super::{
+        executable_stem, identity_key, normalize_sessions, session_state_from_raw,
+        stable_application_id, stable_session_id,
+    };
+    use std::path::{Path, PathBuf};
     use wsm_core::{
-        ApplicationId, AudioSession, DeviceId, MuteState, ProcessId, SessionState, Volume,
+        AppIdentity, ApplicationId, AudioSession, DeviceId, MuteState, ProcessId, SessionState,
+        Volume,
     };
 
     fn session(id: u64, app: u64) -> AudioSession {
@@ -379,5 +859,56 @@ mod tests {
         assert_eq!(normalized.len(), 2);
         assert_eq!(normalized[0].application_id, ApplicationId::new(20));
         assert_eq!(normalized[1].application_id, ApplicationId::new(30));
+    }
+
+    #[test]
+    fn executable_paths_are_case_insensitive_identity_keys() {
+        let identity = AppIdentity::Executable {
+            name: "Player".to_owned(),
+            path: PathBuf::from(r"C:\Program Files\Player\player.exe"),
+        };
+        assert_eq!(
+            identity_key(&identity).as_deref(),
+            Some(r"path:c:\program files\player\player.exe")
+        );
+        assert_eq!(
+            stable_application_id(&identity),
+            stable_application_id(&AppIdentity::Executable {
+                name: "Renamed".to_owned(),
+                path: PathBuf::from(r"c:\program files\player\PLAYER.EXE"),
+            })
+        );
+    }
+
+    #[test]
+    fn packaged_and_system_apps_have_stable_keys() {
+        let packaged = AppIdentity::Packaged {
+            display_name: "Music".to_owned(),
+            aumid: "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify".to_owned(),
+        };
+        assert!(identity_key(&packaged).is_some());
+
+        let system = AppIdentity::System {
+            name: "System sounds".to_owned(),
+        };
+        assert_eq!(identity_key(&system).as_deref(), Some("system:sounds"));
+        assert_eq!(
+            stable_application_id(&system),
+            Some(ApplicationId::new(wsm_core::fnv1a64("system:sounds")))
+        );
+        assert_eq!(stable_application_id(&AppIdentity::Unknown), None);
+    }
+
+    #[test]
+    fn executable_stem_strips_the_extension() {
+        assert_eq!(
+            executable_stem(Path::new("tools/obs64.exe")).as_deref(),
+            Some("obs64")
+        );
+        assert_eq!(
+            executable_stem(Path::new("tools/v1.2")),
+            Some("v1".to_owned())
+        );
+        assert_eq!(executable_stem(Path::new("")), None);
     }
 }

@@ -8,13 +8,13 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use wsm_core::{AudioDevice, AudioSession, DeviceId, Volume};
+use wsm_core::{AudioDevice, DeviceId, Volume};
 
 use crate::PlatformError;
 use crate::com::ComApartment;
 use crate::devices::{PlatformBackend, sort_devices};
 use crate::notifications::PlatformEvent;
-use crate::sessions::SessionsBackend;
+use crate::sessions::{SessionSnapshot, SessionsBackend};
 
 /// How long bursts of COM notifications are coalesced before re-enumerating.
 const NOTIFICATION_DEBOUNCE: Duration = Duration::from_millis(150);
@@ -169,7 +169,7 @@ struct Worker {
     sessions: SessionsBackend,
     events: Sender<PlatformEvent>,
     last_devices: Vec<AudioDevice>,
-    last_sessions: Vec<AudioSession>,
+    last_sessions: SessionSnapshot,
     track_sessions: bool,
 }
 
@@ -199,21 +199,32 @@ impl Worker {
 
     fn publish_sessions(&mut self, force: bool) {
         match self.sessions.enumerate() {
-            Ok(sessions) => {
-                if !force && sessions == self.last_sessions {
+            Ok(enumeration) => {
+                let snapshot = enumeration.snapshot;
+                if !force && snapshot == self.last_sessions {
                     tracing::trace!(
-                        sessions = sessions.len(),
+                        sessions = snapshot.sessions.len(),
                         "session snapshot unchanged; skipping publish"
                     );
                     return;
                 }
                 tracing::debug!(
-                    sessions = sessions.len(),
+                    sessions = snapshot.sessions.len(),
+                    applications = snapshot.applications.len(),
+                    icons = enumeration.icons.len(),
                     forced = force,
                     "publishing session snapshot"
                 );
-                self.last_sessions = sessions.clone();
-                let _ = self.events.send(PlatformEvent::SessionsSnapshot(sessions));
+
+                // Icons arrive once per executable; the UI caches them by key.
+                if !enumeration.icons.is_empty() {
+                    let _ = self
+                        .events
+                        .send(PlatformEvent::ApplicationIcons(enumeration.icons));
+                }
+
+                self.last_sessions = snapshot.clone();
+                let _ = self.events.send(PlatformEvent::SessionsSnapshot(snapshot));
             }
             Err(error) => emit_error(&self.events, "enumerating audio sessions", &error),
         }
@@ -247,7 +258,9 @@ impl Worker {
             PlatformCommand::SetSessionTracking { enabled } => {
                 self.track_sessions = enabled;
                 if enabled {
-                    self.publish_sessions(false);
+                    // Publish even an empty list so the view can leave its
+                    // loading state.
+                    self.publish_sessions(true);
                 }
             }
             PlatformCommand::SetEndpointVolume { device, volume } => {
@@ -328,7 +341,10 @@ fn run_worker(
         sessions,
         events,
         last_devices: Vec::new(),
-        last_sessions: Vec::new(),
+        last_sessions: SessionSnapshot {
+            sessions: Vec::new(),
+            applications: Vec::new(),
+        },
         track_sessions: false,
     };
 

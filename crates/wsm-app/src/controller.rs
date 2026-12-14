@@ -336,11 +336,14 @@ impl DeviceController {
                         render_needed = true;
                     }
                 }
-                PlatformEvent::SessionsSnapshot(sessions) => {
-                    if sessions != self.sessions {
-                        self.sessions = sessions;
+                PlatformEvent::SessionsSnapshot(snapshot) => {
+                    if snapshot.sessions != self.sessions {
+                        self.sessions = snapshot.sessions;
                         render_needed = true;
                     }
+                }
+                PlatformEvent::ApplicationIcons(_) => {
+                    // Icons are consumed by the applications view in 02-04.
                 }
                 PlatformEvent::PlatformError { operation, message } => {
                     self.report_error(operation, &message);

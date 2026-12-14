@@ -4,7 +4,9 @@
 //! lightweight wake-up message and leave the platform worker to re-enumerate
 //! and publish a consistent snapshot.
 
-use wsm_core::{AudioDevice, AudioSession, DeviceId, MuteState, Volume};
+use wsm_core::{AudioDevice, DeviceId, MuteState, Volume};
+
+use crate::sessions::{ApplicationIcon, SessionSnapshot};
 
 /// Events emitted by the platform adapters after COM callbacks are translated
 /// into owned domain values.
@@ -12,8 +14,11 @@ use wsm_core::{AudioDevice, AudioSession, DeviceId, MuteState, Volume};
 pub enum PlatformEvent {
     /// The complete endpoint list after discovery or a hotplug notification.
     DevicesSnapshot(Vec<AudioDevice>),
-    /// The complete session list while the applications view is tracking it.
-    SessionsSnapshot(Vec<AudioSession>),
+    /// The complete session and application list while the applications view
+    /// is tracking it.
+    SessionsSnapshot(SessionSnapshot),
+    /// Icons decoded for the first time, keyed by `AudioApplication::icon_key`.
+    ApplicationIcons(Vec<ApplicationIcon>),
     /// The endpoint's new scalar volume and mute state after a write.
     EndpointVolumeChanged {
         device: DeviceId,
