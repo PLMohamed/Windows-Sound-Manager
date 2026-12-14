@@ -53,7 +53,10 @@ pub enum PlatformCommand {
 #[derive(Debug)]
 pub(crate) enum WorkerMessage {
     Command(PlatformCommand),
+    /// An endpoint notification changed the device list.
     Notify,
+    /// A session notification changed the session list.
+    NotifySessions,
 }
 
 /// Handle to the platform worker thread.
@@ -236,7 +239,7 @@ impl Worker {
     fn coalesce_notifications(&mut self, commands: &Receiver<WorkerMessage>) -> bool {
         loop {
             match commands.recv_timeout(NOTIFICATION_DEBOUNCE) {
-                Ok(WorkerMessage::Notify) => {}
+                Ok(WorkerMessage::Notify | WorkerMessage::NotifySessions) => {}
                 Ok(WorkerMessage::Command(PlatformCommand::Shutdown)) => return false,
                 Ok(WorkerMessage::Command(command)) => {
                     if !self.handle_command(command) {
@@ -319,7 +322,7 @@ fn run_worker(
         }
     };
 
-    let sessions = match SessionsBackend::new() {
+    let sessions = match SessionsBackend::new(notification_sender.clone()) {
         Ok(sessions) => sessions,
         Err(error) => {
             emit_error(&events, "session backend initialization", &error);
@@ -379,6 +382,14 @@ fn run_worker(
                     break;
                 }
                 worker.publish_devices(false);
+                if worker.track_sessions {
+                    worker.publish_sessions(false);
+                }
+            }
+            WorkerMessage::NotifySessions => {
+                if !worker.coalesce_notifications(&commands) {
+                    break;
+                }
                 if worker.track_sessions {
                     worker.publish_sessions(false);
                 }

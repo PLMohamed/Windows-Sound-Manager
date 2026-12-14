@@ -126,6 +126,7 @@ mod windows_sessions {
     use std::mem::size_of;
     use std::path::PathBuf;
     use std::ptr;
+    use std::sync::mpsc::Sender;
 
     use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE};
     use windows::Win32::Graphics::Gdi::{
@@ -133,8 +134,11 @@ mod windows_sessions {
         DeleteDC, DeleteObject, HDC, HGDIOBJ, RGBQUAD, SelectObject,
     };
     use windows::Win32::Media::Audio::{
-        DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2,
-        IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eRender,
+        AudioSessionDisconnectReason, AudioSessionState, DEVICE_STATE_ACTIVE, IAudioSessionControl,
+        IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionEvents,
+        IAudioSessionEvents_Impl, IAudioSessionManager2, IAudioSessionNotification,
+        IAudioSessionNotification_Impl, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume,
+        MMDeviceEnumerator, eRender,
     };
     use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
@@ -146,10 +150,10 @@ mod windows_sessions {
         SHFILEINFOW, SHGFI_DISPLAYNAME, SHGFI_ICON, SHGFI_SMALLICON, SHGetFileInfoW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DestroyIcon, DrawIconEx, HICON};
-    use windows::core::{IUnknown, Interface, PCWSTR, PWSTR};
+    use windows::core::{GUID, IUnknown, Interface, PCWSTR, PWSTR, Ref};
     use wsm_core::{
         AppIdentity, ApplicationId, AudioApplication, AudioSession, DeviceId, MuteState, ProcessId,
-        SessionState, Volume, fnv1a64,
+        SessionId, SessionState, Volume, fnv1a64,
     };
 
     use super::{
@@ -158,6 +162,7 @@ mod windows_sessions {
     };
     use crate::PlatformError;
     use crate::devices::stable_device_id;
+    use crate::worker::WorkerMessage;
 
     /// Size of a decoded icon in pixels. 32px covers 200% scaling for a 16px
     /// display slot, so the UI can downscale without blurring.
@@ -183,10 +188,22 @@ mod windows_sessions {
         /// Icon cache keyed by executable path. A failed extraction is cached
         /// as `None` so protected processes are not probed every second.
         icons: HashMap<String, Option<AppIcon>>,
+        /// Session managers that hold a notification registration.
+        managers: HashMap<DeviceId, IAudioSessionManager2>,
+        /// Per-session event handlers, kept alive so Windows can call them.
+        registered: HashMap<SessionId, SessionRegistration>,
+        notification: IAudioSessionNotification,
+        sender: Sender<WorkerMessage>,
+    }
+
+    /// The COM pair that keeps a session's event stream alive.
+    struct SessionRegistration {
+        control: IAudioSessionControl2,
+        events: IAudioSessionEvents,
     }
 
     impl WindowsSessions {
-        pub(crate) fn new() -> Result<Self, PlatformError> {
+        pub(crate) fn new(sender: Sender<WorkerMessage>) -> Result<Self, PlatformError> {
             // SAFETY: COM is initialized on the platform worker thread before
             // this call, and the enumerator stays on this thread.
             let enumerator: IMMDeviceEnumerator =
@@ -195,10 +212,19 @@ mod windows_sessions {
                         PlatformError::from_windows("CoCreateInstance(MMDeviceEnumerator)", error)
                     })?;
 
+            let notification: IAudioSessionNotification = NewSessionNotification {
+                sender: sender.clone(),
+            }
+            .into();
+
             Ok(Self {
                 enumerator,
                 processes: HashMap::new(),
                 icons: HashMap::new(),
+                managers: HashMap::new(),
+                registered: HashMap::new(),
+                notification,
+                sender,
             })
         }
 
@@ -218,7 +244,8 @@ mod windows_sessions {
                 PlatformError::from_windows("IMMDeviceCollection::GetCount", error)
             })?;
 
-            let mut raw_sessions = Vec::new();
+            let mut raw_entries = Vec::new();
+            let mut active_managers = HashMap::new();
             for index in 0..count {
                 let device: IMMDevice = match unsafe { collection.Item(index) } {
                     Ok(device) => device,
@@ -238,12 +265,18 @@ mod windows_sessions {
                 let device_id = stable_device_id(&endpoint_id);
 
                 match endpoint_sessions(&device, device_id) {
-                    Ok(mut found) => raw_sessions.append(&mut found),
+                    Ok((manager, mut found)) => {
+                        active_managers.insert(device_id, manager);
+                        raw_entries.append(&mut found);
+                    }
                     Err(error) => {
                         tracing::warn!(%error, %device_id, "skipping endpoint sessions");
                     }
                 }
             }
+
+            self.sync_managers(active_managers);
+            let raw_sessions = self.sync_session_events(raw_entries);
 
             let visible: HashSet<u32> = raw_sessions
                 .iter()
@@ -346,6 +379,219 @@ mod windows_sessions {
             }
             self.icons.insert(key, icon);
         }
+
+        /// Keeps `IAudioSessionNotification` registered on every active
+        /// endpoint's session manager and drops registrations for endpoints
+        /// that disappeared.
+        fn sync_managers(&mut self, active: HashMap<DeviceId, IAudioSessionManager2>) {
+            let stale: Vec<DeviceId> = self
+                .managers
+                .keys()
+                .filter(|device_id| !active.contains_key(device_id))
+                .copied()
+                .collect();
+            for device_id in stale {
+                if let Some(manager) = self.managers.remove(&device_id) {
+                    // SAFETY: the matching registration was made below on this
+                    // same worker thread.
+                    unsafe {
+                        let _ = manager.UnregisterSessionNotification(&self.notification);
+                    }
+                }
+            }
+
+            for (device_id, manager) in active {
+                if self.managers.contains_key(&device_id) {
+                    continue;
+                }
+
+                // SAFETY: the manager is live on this thread. A failed
+                // registration only costs push updates; the timer still polls.
+                match unsafe { manager.RegisterSessionNotification(&self.notification) } {
+                    Ok(()) => {
+                        self.managers.insert(device_id, manager);
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            %error,
+                            %device_id,
+                            "session notification registration failed"
+                        );
+                    }
+                }
+            }
+        }
+
+        /// Registers `IAudioSessionEvents` on new sessions, unregisters ended
+        /// ones, and returns the raw sessions for snapshot building.
+        fn sync_session_events(
+            &mut self,
+            entries: Vec<(RawSession, IAudioSessionControl2)>,
+        ) -> Vec<RawSession> {
+            let present: HashSet<SessionId> =
+                entries.iter().map(|(session, _)| session.id).collect();
+            let stale: Vec<SessionId> = self
+                .registered
+                .keys()
+                .filter(|session_id| !present.contains(session_id))
+                .copied()
+                .collect();
+            for session_id in stale {
+                if let Some(registration) = self.registered.remove(&session_id) {
+                    // SAFETY: this is the matching unregister for the
+                    // registration made below, on the same worker thread.
+                    unsafe {
+                        let _ = registration
+                            .control
+                            .UnregisterAudioSessionNotification(&registration.events);
+                    }
+                }
+            }
+
+            let mut raws = Vec::with_capacity(entries.len());
+            for (raw, control) in entries {
+                if !self.registered.contains_key(&raw.id) {
+                    let events: IAudioSessionEvents = SessionEvents {
+                        sender: self.sender.clone(),
+                    }
+                    .into();
+
+                    // SAFETY: the session control is live on this thread and
+                    // the registration is kept alive in `self.registered`
+                    // until it is unregistered above.
+                    match unsafe { control.RegisterAudioSessionNotification(&events) } {
+                        Ok(()) => {
+                            self.registered
+                                .insert(raw.id, SessionRegistration { control, events });
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "session event registration failed");
+                        }
+                    }
+                }
+                raws.push(raw);
+            }
+            raws
+        }
+    }
+
+    impl Drop for WindowsSessions {
+        fn drop(&mut self) {
+            for registration in self.registered.values() {
+                // SAFETY: unregisters on the worker thread that registered it.
+                unsafe {
+                    let _ = registration
+                        .control
+                        .UnregisterAudioSessionNotification(&registration.events);
+                }
+            }
+            for manager in self.managers.values() {
+                // SAFETY: unregisters on the worker thread that registered it.
+                unsafe {
+                    let _ = manager.UnregisterSessionNotification(&self.notification);
+                }
+            }
+        }
+    }
+
+    /// Callback object registered on every session manager. It only wakes the
+    /// worker; enumeration happens on the worker thread after the debounce.
+    #[windows::core::implement(IAudioSessionNotification)]
+    struct NewSessionNotification {
+        sender: Sender<WorkerMessage>,
+    }
+
+    impl NewSessionNotification {
+        fn wake_worker(&self) {
+            let _ = self.sender.send(WorkerMessage::NotifySessions);
+        }
+    }
+
+    impl IAudioSessionNotification_Impl for NewSessionNotification_Impl {
+        fn OnSessionCreated(
+            &self,
+            _newsession: Ref<IAudioSessionControl>,
+        ) -> windows::core::Result<()> {
+            self.wake_worker();
+            Ok(())
+        }
+    }
+
+    /// Callback object registered per session. Every callback only wakes the
+    /// worker; a stale callback from a session that just ended is harmless
+    /// because the refresh reads the current state from scratch.
+    #[windows::core::implement(IAudioSessionEvents)]
+    struct SessionEvents {
+        sender: Sender<WorkerMessage>,
+    }
+
+    impl SessionEvents {
+        fn wake_worker(&self) {
+            let _ = self.sender.send(WorkerMessage::NotifySessions);
+        }
+    }
+
+    impl IAudioSessionEvents_Impl for SessionEvents_Impl {
+        fn OnDisplayNameChanged(
+            &self,
+            _newdisplayname: &PCWSTR,
+            _eventcontext: *const GUID,
+        ) -> windows::core::Result<()> {
+            self.wake_worker();
+            Ok(())
+        }
+
+        fn OnIconPathChanged(
+            &self,
+            _newiconpath: &PCWSTR,
+            _eventcontext: *const GUID,
+        ) -> windows::core::Result<()> {
+            self.wake_worker();
+            Ok(())
+        }
+
+        fn OnSimpleVolumeChanged(
+            &self,
+            _newvolume: f32,
+            _newmute: windows::core::BOOL,
+            _eventcontext: *const GUID,
+        ) -> windows::core::Result<()> {
+            self.wake_worker();
+            Ok(())
+        }
+
+        fn OnChannelVolumeChanged(
+            &self,
+            _channelcount: u32,
+            _newchannelvolumearray: *const f32,
+            _changedchannel: u32,
+            _eventcontext: *const GUID,
+        ) -> windows::core::Result<()> {
+            self.wake_worker();
+            Ok(())
+        }
+
+        fn OnGroupingParamChanged(
+            &self,
+            _newgroupingparam: *const GUID,
+            _eventcontext: *const GUID,
+        ) -> windows::core::Result<()> {
+            self.wake_worker();
+            Ok(())
+        }
+
+        fn OnStateChanged(&self, _newstate: AudioSessionState) -> windows::core::Result<()> {
+            self.wake_worker();
+            Ok(())
+        }
+
+        fn OnSessionDisconnected(
+            &self,
+            _disconnectreason: AudioSessionDisconnectReason,
+        ) -> windows::core::Result<()> {
+            self.wake_worker();
+            Ok(())
+        }
     }
 
     /// A session as read from COM, before identity resolution.
@@ -364,7 +610,13 @@ mod windows_sessions {
     fn endpoint_sessions(
         device: &IMMDevice,
         device_id: DeviceId,
-    ) -> Result<Vec<RawSession>, PlatformError> {
+    ) -> Result<
+        (
+            IAudioSessionManager2,
+            Vec<(RawSession, IAudioSessionControl2)>,
+        ),
+        PlatformError,
+    > {
         // SAFETY: the device is valid on the platform worker thread.
         let manager: IAudioSessionManager2 =
             unsafe { device.Activate(CLSCTX_ALL, None) }.map_err(|error| {
@@ -396,7 +648,7 @@ mod windows_sessions {
             }
         }
 
-        Ok(sessions)
+        Ok((manager, sessions))
     }
 
     /// Returns `Ok(None)` for expired sessions, which Windows keeps in the
@@ -405,7 +657,7 @@ mod windows_sessions {
         enumerator: &IAudioSessionEnumerator,
         index: i32,
         device_id: DeviceId,
-    ) -> Result<Option<RawSession>, PlatformError> {
+    ) -> Result<Option<(RawSession, IAudioSessionControl2)>, PlatformError> {
         // SAFETY: `index` is within the reported count and the enumerator is
         // live on this thread.
         let control = unsafe { enumerator.GetSession(index) }.map_err(|error| {
@@ -456,17 +708,20 @@ mod windows_sessions {
 
         let (volume, mute) = read_session_level(&control);
 
-        Ok(Some(RawSession {
-            id: stable_session_id(&instance_id),
-            device_id,
-            state,
-            volume,
-            mute,
-            process_id: if is_system { 0 } else { process_id },
-            session_identifier,
-            instance_id,
-            is_system,
-        }))
+        Ok(Some((
+            RawSession {
+                id: stable_session_id(&instance_id),
+                device_id,
+                state,
+                volume,
+                mute,
+                process_id: if is_system { 0 } else { process_id },
+                session_identifier,
+                instance_id,
+                is_system,
+            },
+            control2,
+        )))
     }
 
     fn read_session_level(
@@ -785,14 +1040,17 @@ mod windows_sessions {
 
 #[cfg(not(windows))]
 mod unsupported_sessions {
+    use std::sync::mpsc::Sender;
+
     use super::SessionEnumeration;
 
     use crate::PlatformError;
+    use crate::worker::WorkerMessage;
 
     pub(crate) struct UnsupportedSessions;
 
     impl UnsupportedSessions {
-        pub(crate) fn new() -> Result<Self, PlatformError> {
+        pub(crate) fn new(_sender: Sender<WorkerMessage>) -> Result<Self, PlatformError> {
             Ok(Self)
         }
 
