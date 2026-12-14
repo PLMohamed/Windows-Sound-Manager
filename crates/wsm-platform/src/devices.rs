@@ -38,22 +38,14 @@ pub trait DeviceControl {
     fn set_default(&mut self, device: DeviceId) -> Result<(), PlatformError>;
 }
 
-/// FNV-1a 64-bit hash of the endpoint ID string.
+/// Stable ID of an audio endpoint derived from its opaque COM identifier.
 ///
 /// Endpoint IDs are opaque COM strings; the domain never sees them. Hashing
 /// keeps `DeviceId` stable across refreshes and process restarts. The 64-bit
 /// collision probability is negligible for a machine's endpoint count.
 #[must_use]
 pub fn stable_device_id(endpoint_id: &str) -> DeviceId {
-    const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-
-    let mut hash = FNV_OFFSET_BASIS;
-    for byte in endpoint_id.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    DeviceId::new(hash)
+    DeviceId::new(wsm_core::fnv1a64(endpoint_id))
 }
 
 /// Maps `EndpointFormFactor` values to the domain device kind.

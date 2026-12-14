@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use gpui::Context;
-use wsm_core::{AudioDevice, DeviceDirection, DeviceId, Volume};
+use wsm_core::{AudioDevice, AudioSession, DeviceDirection, DeviceId, Volume};
 use wsm_platform::{PlatformEvent, PlatformWorker};
 
 /// How often the controller drains platform events on the UI thread.
@@ -34,6 +34,7 @@ struct VolumeEdit {
 pub struct DeviceController {
     worker: Option<PlatformWorker>,
     devices: Vec<AudioDevice>,
+    sessions: Vec<AudioSession>,
     status: PlatformStatus,
     loading: bool,
     last_error: Option<String>,
@@ -45,6 +46,7 @@ impl DeviceController {
         let mut controller = Self {
             worker: None,
             devices: Vec::new(),
+            sessions: Vec::new(),
             status: PlatformStatus::Starting,
             loading: true,
             last_error: None,
@@ -248,6 +250,7 @@ impl DeviceController {
         // notifications before a new one is started.
         self.worker = None;
         self.devices.clear();
+        self.sessions.clear();
         self.status = PlatformStatus::Starting;
         self.loading = true;
         self.last_error = None;
@@ -333,14 +336,15 @@ impl DeviceController {
                         render_needed = true;
                     }
                 }
+                PlatformEvent::SessionsSnapshot(sessions) => {
+                    if sessions != self.sessions {
+                        self.sessions = sessions;
+                        render_needed = true;
+                    }
+                }
                 PlatformEvent::PlatformError { operation, message } => {
                     self.report_error(operation, &message);
                     render_needed = true;
-                }
-                PlatformEvent::SessionAdded(_)
-                | PlatformEvent::SessionRemoved(_)
-                | PlatformEvent::SessionStateChanged(_) => {
-                    // Session events are consumed in phase 2.
                 }
             }
         }
