@@ -147,7 +147,7 @@ mod windows_sessions {
         QueryFullProcessImageNameW,
     };
     use windows::Win32::UI::Shell::{
-        SHFILEINFOW, SHGFI_DISPLAYNAME, SHGFI_ICON, SHGFI_SMALLICON, SHGetFileInfoW,
+        SHFILEINFOW, SHGFI_DISPLAYNAME, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{DI_NORMAL, DestroyIcon, DrawIconEx, HICON};
     use windows::core::{GUID, IUnknown, Interface, PCWSTR, PWSTR, Ref};
@@ -164,8 +164,8 @@ mod windows_sessions {
     use crate::devices::stable_device_id;
     use crate::worker::WorkerMessage;
 
-    /// Size of a decoded icon in pixels. 32px covers 200% scaling for a 16px
-    /// display slot, so the UI can downscale without blurring.
+    /// Size of a decoded icon in pixels. 32px covers a 24px display slot at up
+    /// to 133% scaling, and downscaling stays sharp at 200%.
     const ICON_SIZE: i32 = 32;
 
     /// A resolved process identity and the icon source it was derived from.
@@ -192,14 +192,18 @@ mod windows_sessions {
         managers: HashMap<DeviceId, IAudioSessionManager2>,
         /// Per-session event handlers, kept alive so Windows can call them.
         registered: HashMap<SessionId, SessionRegistration>,
+        /// Which application owns each registered session.
+        session_owners: HashMap<SessionId, ApplicationId>,
         notification: IAudioSessionNotification,
         sender: Sender<WorkerMessage>,
     }
 
-    /// The COM pair that keeps a session's event stream alive.
+    /// The session control used for writes, plus the event handler when
+    /// registration succeeded. Keeping the control lets volume and mute writes
+    /// work even if Windows refuses event registration for that session.
     struct SessionRegistration {
         control: IAudioSessionControl2,
-        events: IAudioSessionEvents,
+        events: Option<IAudioSessionEvents>,
     }
 
     impl WindowsSessions {
@@ -223,6 +227,7 @@ mod windows_sessions {
                 icons: HashMap::new(),
                 managers: HashMap::new(),
                 registered: HashMap::new(),
+                session_owners: HashMap::new(),
                 notification,
                 sender,
             })
@@ -313,6 +318,10 @@ mod windows_sessions {
                 });
             }
             let sessions = normalize_sessions(sessions);
+            self.session_owners = sessions
+                .iter()
+                .map(|session| (session.id, session.application_id))
+                .collect();
 
             let mut applications = Vec::new();
             let mut seen_applications = HashSet::new();
@@ -437,13 +446,15 @@ mod windows_sessions {
                 .copied()
                 .collect();
             for session_id in stale {
-                if let Some(registration) = self.registered.remove(&session_id) {
+                if let Some(registration) = self.registered.remove(&session_id)
+                    && let Some(events) = &registration.events
+                {
                     // SAFETY: this is the matching unregister for the
                     // registration made below, on the same worker thread.
                     unsafe {
                         let _ = registration
                             .control
-                            .UnregisterAudioSessionNotification(&registration.events);
+                            .UnregisterAudioSessionNotification(events);
                     }
                 }
             }
@@ -459,30 +470,107 @@ mod windows_sessions {
                     // SAFETY: the session control is live on this thread and
                     // the registration is kept alive in `self.registered`
                     // until it is unregistered above.
-                    match unsafe { control.RegisterAudioSessionNotification(&events) } {
-                        Ok(()) => {
-                            self.registered
-                                .insert(raw.id, SessionRegistration { control, events });
-                        }
+                    let events = match unsafe { control.RegisterAudioSessionNotification(&events) }
+                    {
+                        Ok(()) => Some(events),
                         Err(error) => {
                             tracing::warn!(%error, "session event registration failed");
+                            None
                         }
-                    }
+                    };
+                    self.registered
+                        .insert(raw.id, SessionRegistration { control, events });
                 }
                 raws.push(raw);
             }
             raws
+        }
+
+        /// Sets the scalar volume of every live session owned by `application`.
+        pub(crate) fn set_application_volume(
+            &mut self,
+            application: ApplicationId,
+            volume: Volume,
+        ) -> Result<(), PlatformError> {
+            self.apply_to_application(
+                application,
+                "ISimpleAudioVolume::SetMasterVolume",
+                |simple| {
+                    // SAFETY: a null event context is valid for this call; the
+                    // interface came from a session control on this thread.
+                    unsafe { simple.SetMasterVolume(volume.value(), ptr::null()) }
+                },
+            )
+        }
+
+        /// Sets the mute state of every live session owned by `application`.
+        pub(crate) fn set_application_muted(
+            &mut self,
+            application: ApplicationId,
+            muted: bool,
+        ) -> Result<(), PlatformError> {
+            self.apply_to_application(application, "ISimpleAudioVolume::SetMute", |simple| {
+                // SAFETY: a null event context is valid for this call; the
+                // interface came from a session control on this thread.
+                unsafe { simple.SetMute(muted, ptr::null()) }
+            })
+        }
+
+        /// Runs `write` on each live session of one application. Sessions that
+        /// expired since the last snapshot are skipped; the caller refreshes
+        /// right after so the UI sees the real state.
+        fn apply_to_application(
+            &mut self,
+            application: ApplicationId,
+            operation: &'static str,
+            mut write: impl FnMut(&ISimpleAudioVolume) -> windows::core::Result<()>,
+        ) -> Result<(), PlatformError> {
+            let targets: Vec<SessionId> = self
+                .session_owners
+                .iter()
+                .filter(|(_, owner)| **owner == application)
+                .map(|(session_id, _)| *session_id)
+                .collect();
+            if targets.is_empty() {
+                return Err(PlatformError::ApplicationNotFound(application));
+            }
+
+            let mut applied = 0usize;
+            let mut last_error = None;
+            for session_id in targets {
+                let Some(registration) = self.registered.get(&session_id) else {
+                    continue;
+                };
+                let Ok(simple) = registration.control.cast::<ISimpleAudioVolume>() else {
+                    continue;
+                };
+                match write(&simple) {
+                    Ok(()) => applied += 1,
+                    Err(error) => {
+                        last_error = Some(PlatformError::from_windows(operation, error));
+                    }
+                }
+            }
+
+            if applied == 0 {
+                Err(last_error.unwrap_or(PlatformError::ApplicationNotFound(application)))
+            } else {
+                Ok(())
+            }
         }
     }
 
     impl Drop for WindowsSessions {
         fn drop(&mut self) {
             for registration in self.registered.values() {
-                // SAFETY: unregisters on the worker thread that registered it.
-                unsafe {
-                    let _ = registration
-                        .control
-                        .UnregisterAudioSessionNotification(&registration.events);
+                if let Some(events) = &registration.events {
+                    // SAFETY: unregisters on the worker thread that registered
+                    // it.
+                    unsafe {
+                        let _ = registration
+                            .control
+                            .UnregisterAudioSessionNotification(events);
+                    }
                 }
             }
             for manager in self.managers.values() {
@@ -905,7 +993,9 @@ mod windows_sessions {
                 windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(0),
                 Some(&mut info),
                 u32::try_from(size_of::<SHFILEINFOW>()).ok()?,
-                SHGFI_ICON | SHGFI_SMALLICON,
+                // Large icons are 32×32, matching the DIB below, so the UI can
+                // downscale to 24px on both 100% and 200% displays.
+                SHGFI_ICON | SHGFI_LARGEICON,
             )
         };
         if result == 0 || info.hIcon.0.is_null() {
@@ -1043,6 +1133,7 @@ mod unsupported_sessions {
     use std::sync::mpsc::Sender;
 
     use super::SessionEnumeration;
+    use wsm_core::{ApplicationId, Volume};
 
     use crate::PlatformError;
     use crate::worker::WorkerMessage;
@@ -1057,6 +1148,26 @@ mod unsupported_sessions {
         pub(crate) fn enumerate(&mut self) -> Result<SessionEnumeration, PlatformError> {
             Err(PlatformError::Unsupported(
                 "WASAPI session discovery is only available on Windows",
+            ))
+        }
+
+        pub(crate) fn set_application_volume(
+            &mut self,
+            _application: ApplicationId,
+            _volume: Volume,
+        ) -> Result<(), PlatformError> {
+            Err(PlatformError::Unsupported(
+                "WASAPI session control is only available on Windows",
+            ))
+        }
+
+        pub(crate) fn set_application_muted(
+            &mut self,
+            _application: ApplicationId,
+            _muted: bool,
+        ) -> Result<(), PlatformError> {
+            Err(PlatformError::Unsupported(
+                "WASAPI session control is only available on Windows",
             ))
         }
     }

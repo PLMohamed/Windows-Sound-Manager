@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 gpui.workspace = true
+image.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

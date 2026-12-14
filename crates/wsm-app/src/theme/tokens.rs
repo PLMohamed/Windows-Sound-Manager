@@ -122,6 +122,8 @@ pub mod size {
     pub const NAV_BAR_HEIGHT: Pixels = px(16.0);
     /// Status bar height. (32px)
     pub const STATUS_BAR: Pixels = px(32.0);
+    /// Application icon slot in the applications view. (24px)
+    pub const APP_ICON: Pixels = px(24.0);
     /// Badge height. (22px)
     pub const BADGE_HEIGHT: Pixels = px(22.0);
     /// Badge horizontal padding. (8px)
@@ -232,6 +234,8 @@ pub mod layout {
     pub const NUMERIC_WIDTH: Pixels = px(56.0);
     /// Minimum useful width of a volume slider track. (112px)
     pub const SLIDER_MIN_WIDTH: Pixels = px(112.0);
+    /// Search field width in the applications toolbar. (220px)
+    pub const SEARCH_WIDTH: Pixels = px(220.0);
 }
 
 /// Whether transitions may run. Resolved from the OS reduced-motion setting.

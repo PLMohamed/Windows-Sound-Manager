@@ -87,7 +87,7 @@ target 24px (the Windows desktop floor). Button horizontal padding is 12 / 16 /
 
 `theme::size` owns dots (8), message markers (16), badge height (22), badge
 padding (8), brand (32), slider track (6), slider thumb (16), spinner (14),
-nav bar (2×16) and status bar (32).
+application icon (24), nav bar (2×16) and status bar (32).
 
 ### Radius
 
@@ -180,7 +180,11 @@ selected surface. The old dot is gone.
 
 36px high, `Radius::Md`, `input` border, 12px horizontal padding, 14px text,
 `shadow_xs` in Light, focus per the button rule. The volume field is 56px wide;
-views attach the numeric editing keys to the returned element.
+views attach the numeric editing keys to the returned element. A prose field
+may set `placeholder("…")` and `start_aligned(true)`; the applications search
+does both and uses the 220px `layout::SEARCH_WIDTH`. The value is left empty
+when it should show the placeholder, and the placeholder is a helper, never the
+only label.
 
 ### Slider
 

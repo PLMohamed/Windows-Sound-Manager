@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use wsm_core::{AudioDevice, DeviceId, Volume};
+use wsm_core::{ApplicationId, AudioDevice, DeviceId, Volume};
 
 use crate::PlatformError;
 use crate::com::ComApartment;
@@ -40,6 +40,14 @@ pub enum PlatformCommand {
     },
     SetEndpointMuted {
         device: DeviceId,
+        muted: bool,
+    },
+    SetApplicationVolume {
+        application: ApplicationId,
+        volume: Volume,
+    },
+    SetApplicationMuted {
+        application: ApplicationId,
         muted: bool,
     },
     SetDefaultDevice {
@@ -117,6 +125,27 @@ impl PlatformWorker {
     /// Sets an endpoint's mute state.
     pub fn set_endpoint_muted(&self, device: DeviceId, muted: bool) -> Result<(), PlatformError> {
         self.send(PlatformCommand::SetEndpointMuted { device, muted })
+    }
+
+    /// Sets the volume of every live session owned by an application.
+    pub fn set_application_volume(
+        &self,
+        application: ApplicationId,
+        volume: Volume,
+    ) -> Result<(), PlatformError> {
+        self.send(PlatformCommand::SetApplicationVolume {
+            application,
+            volume,
+        })
+    }
+
+    /// Sets the mute state of every live session owned by an application.
+    pub fn set_application_muted(
+        &self,
+        application: ApplicationId,
+        muted: bool,
+    ) -> Result<(), PlatformError> {
+        self.send(PlatformCommand::SetApplicationMuted { application, muted })
     }
 
     /// Switches the Windows default playback endpoint.
@@ -276,6 +305,26 @@ impl Worker {
                 match self.devices.set_muted(device, muted) {
                     Ok(level) => apply_level(device, level, &self.events, &mut self.last_devices),
                     Err(error) => emit_error(&self.events, "setting endpoint mute", &error),
+                }
+            }
+            PlatformCommand::SetApplicationVolume {
+                application,
+                volume,
+            } => match self.sessions.set_application_volume(application, volume) {
+                // Publish what Windows actually applied instead of assuming
+                // the write succeeded.
+                Ok(()) => self.publish_sessions(true),
+                // The session ended between snapshot and write. Refresh so the
+                // vanished application disappears; this is not an error to
+                // show the user.
+                Err(PlatformError::ApplicationNotFound(_)) => self.publish_sessions(true),
+                Err(error) => emit_error(&self.events, "setting application volume", &error),
+            },
+            PlatformCommand::SetApplicationMuted { application, muted } => {
+                match self.sessions.set_application_muted(application, muted) {
+                    Ok(()) => self.publish_sessions(true),
+                    Err(PlatformError::ApplicationNotFound(_)) => self.publish_sessions(true),
+                    Err(error) => emit_error(&self.events, "setting application mute", &error),
                 }
             }
             PlatformCommand::SetDefaultDevice { device } => {
