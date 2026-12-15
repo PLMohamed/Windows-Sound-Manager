@@ -71,10 +71,8 @@ pub struct Colors {
     pub border: Rgba,
     /// Control boundaries that must clear 3:1: inputs and numeric fields.
     pub input: Rgba,
-    /// Focus ring. Must clear 3:1 against adjacent surfaces.
+    /// Hover and editing edge. Must clear 3:1 against adjacent surfaces.
     pub ring: Rgba,
-    /// Focus ring at 50% alpha, drawn as the outer 3px glow.
-    pub ring_soft: Rgba,
     /// The OS accent, used only for the selected-navigation bar.
     pub system_accent: Rgba,
     pub success: Rgba,
@@ -140,7 +138,6 @@ impl Colors {
             border: rgb(0x3f3f46),
             input: rgb(0x8b98aa),
             ring: rgb(0xd4d4d8),
-            ring_soft: with_alpha(rgb(0xd4d4d8), 0.5),
             system_accent: to_rgba(DEFAULT_ACCENT),
             success,
             success_subtle: mix(card, success, 0.10),
@@ -185,7 +182,6 @@ impl Colors {
             // so this is darker and clears 3:1 on both surfaces.
             input: rgb(0x6b7280),
             ring: rgb(0x18181b),
-            ring_soft: with_alpha(rgb(0x18181b), 0.5),
             system_accent: to_rgba(DEFAULT_ACCENT),
             success,
             success_subtle: mix(card, success, 0.10),
@@ -237,7 +233,6 @@ impl Colors {
             border: text,
             input: text,
             ring,
-            ring_soft: ring,
             // The bar sits on the highlight fill, so it uses the highlight's
             // own text color rather than the highlight itself.
             system_accent: highlight_text,
@@ -275,7 +270,6 @@ impl Colors {
             border: text,
             input: text,
             ring: text,
-            ring_soft: text,
             system_accent: background,
             success: text,
             success_subtle: background,

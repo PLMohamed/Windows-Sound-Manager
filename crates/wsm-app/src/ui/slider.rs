@@ -1,23 +1,35 @@
 //! A continuous value slider.
 //!
-//! GPUI 0.2.2 has no slider primitive, so this is a small focusable div split
-//! into hit segments. The keyboard contract is the Windows one: arrows change
-//! by one step, Page Up and Page Down by a larger step, Home and End jump to
-//! the ends. Clicking a segment jumps to that position.
+//! GPUI 0.2.2 has no slider primitive, so this is a small focusable div that
+//! paints its own track and thumb. Pressing anywhere on the control jumps to
+//! that position and holding the button keeps the value following the pointer.
+//! The keyboard contract is the Windows one: arrows change by one step, Page Up
+//! and Page Down by a larger step, Home and End jump to the ends.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, Div, FocusHandle, KeyDownEvent, SharedString, Stateful, Window, div, relative};
+use gpui::{
+    App, Bounds, Div, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Pixels, Point, SharedString, Stateful, Window, canvas, div, relative,
+};
 
-use crate::theme::{Mode, Radius, RadiusExt, TRANSPARENT, Theme, control, layout, size, space};
+use crate::theme::{Mode, Radius, RadiusExt, Theme, control, layout, size, space};
 
 type ChangeHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
 /// Arrow-key step.
 const STEP: f32 = 0.05;
-/// Mouse hit segments. Twenty segments make a click worth 5%.
-const SEGMENTS: usize = 20;
+/// Page Up / Page Down step.
+const PAGE: f32 = 0.1;
+/// Pointer movement below this fraction of the track is ignored, so a resting
+/// mouse cannot rewrite the value on every frame.
+const POINTER_DEADBAND: f32 = 0.002;
+
+/// Painted bounds of the control. GPUI 0.2.2 does not hand out the bounds of
+/// the hovered element, so a zero-drawing canvas records them during prepaint.
+type PaintedBounds = Rc<RefCell<Option<Bounds<Pixels>>>>;
 
 /// Builder for a horizontal slider.
 pub struct Slider {
@@ -54,45 +66,22 @@ impl Slider {
         let colors = theme.colors;
         let value = self.value;
         let handler = self.on_change;
-        let id = self.id.clone();
-        let segment_focus = self.focus.clone();
-
-        let mut segments: Vec<Stateful<Div>> = Vec::with_capacity(SEGMENTS);
-        for index in 0..SEGMENTS {
-            let center = (index as f32 + 0.5) / SEGMENTS as f32;
-            let mut segment = div()
-                .id(SharedString::from(format!("{id}-segment-{index}")))
-                .flex_1()
-                .h_full()
-                .cursor_pointer()
-                .bg(if center <= value {
-                    colors.primary
-                } else {
-                    colors.secondary
-                });
-
-            if let Some(handler) = handler.clone() {
-                let next = (index + 1) as f32 / SEGMENTS as f32;
-                let focus = segment_focus.clone();
-                segment = segment.on_click(move |_, window, cx| {
-                    if let Some(focus) = focus.as_ref() {
-                        window.focus(focus);
-                    }
-                    (handler)(next, window, cx);
-                });
-            }
-
-            segments.push(segment);
-        }
+        let theme = *theme;
 
         let mut track = div()
             .flex()
-            .items_center()
             .h(size::SLIDER_TRACK)
             .w_full()
             .overflow_hidden()
             .radius(Radius::Full)
-            .children(segments);
+            .child(
+                div()
+                    .h_full()
+                    .flex_none()
+                    .w(relative(value))
+                    .bg(colors.primary),
+            )
+            .child(div().h_full().flex_1().bg(colors.secondary));
 
         if theme.mode == Mode::HighContrast {
             track = track.border_1().border_color(colors.border);
@@ -116,7 +105,18 @@ impl Slider {
             .bg(thumb_fill)
             .shadow(theme.shadow_xs());
 
-        let theme = *theme;
+        let painted: PaintedBounds = Rc::new(RefCell::new(None));
+        let paint_bounds = painted.clone();
+        let probe = canvas(
+            move |bounds, _, _| *paint_bounds.borrow_mut() = Some(bounds),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top(space::ZERO)
+        .left(space::ZERO)
+        .w_full()
+        .h_full();
+
         let mut element = div()
             .id(self.id)
             .relative()
@@ -125,21 +125,41 @@ impl Slider {
             .h(control::MIN_HIT)
             .w_full()
             .min_w(layout::SLIDER_MIN_WIDTH)
-            .border_1()
-            .border_color(TRANSPARENT)
             .cursor_pointer()
             .child(track)
-            .child(thumb);
+            .child(thumb)
+            .child(probe);
 
-        if let Some(focus) = self.focus {
-            let click_focus = focus.clone();
-            element = element
-                .track_focus(&focus)
-                .focus(move |style| style.shadow(theme.focus_ring()).border_color(colors.ring))
-                .on_click(move |_, window, _| window.focus(&click_focus));
+        if let Some(focus) = self.focus.clone() {
+            element = element.track_focus(&focus);
         }
 
         if let Some(handler) = handler {
+            let press_bounds = painted.clone();
+            let press_handler = handler.clone();
+            let press_focus = self.focus;
+            element = element.on_mouse_down(
+                MouseButton::Left,
+                move |event: &MouseDownEvent, window, cx| {
+                    if let Some(focus) = press_focus.as_ref() {
+                        window.focus(focus);
+                    }
+                    if let Some(next) = pointer_value(&press_bounds, event.position, value) {
+                        (press_handler)(next, window, cx);
+                    }
+                },
+            );
+
+            let drag_bounds = painted;
+            let drag_handler = handler.clone();
+            element = element.on_mouse_move(move |event: &MouseMoveEvent, window, cx| {
+                if event.dragging()
+                    && let Some(next) = pointer_value(&drag_bounds, event.position, value)
+                {
+                    (drag_handler)(next, window, cx);
+                }
+            });
+
             element = element.on_key_down(move |event: &KeyDownEvent, window, cx| {
                 let keystroke = &event.keystroke;
                 if keystroke.modifiers.control
@@ -153,8 +173,8 @@ impl Slider {
                 let next = match keystroke.key.as_str() {
                     "left" | "down" => value - STEP,
                     "right" | "up" => value + STEP,
-                    "pageup" => value + 0.1,
-                    "pagedown" => value - 0.1,
+                    "pageup" => value + PAGE,
+                    "pagedown" => value - PAGE,
                     "home" => 0.0,
                     "end" => 1.0,
                     _ => return,
@@ -167,6 +187,18 @@ impl Slider {
 
         element
     }
+}
+
+/// Maps a pointer position to a slider value. Returns `None` until the control
+/// has been painted or when the pointer did not move the value meaningfully.
+fn pointer_value(bounds: &PaintedBounds, position: Point<Pixels>, current: f32) -> Option<f32> {
+    let bounds = (*bounds.borrow())?;
+    if bounds.size.width <= space::ZERO {
+        return None;
+    }
+
+    let value = ((position.x - bounds.origin.x) / bounds.size.width).clamp(0.0, 1.0);
+    ((value - current).abs() >= POINTER_DEADBAND).then_some(value)
 }
 
 /// Shorthand for [`Slider::new`].

@@ -88,8 +88,7 @@ impl Input {
             .text_size(text::BASE)
             .text_color(colors.foreground)
             .cursor_pointer()
-            .hover(move |style| style.border_color(colors.ring))
-            .focus(move |style| style.shadow(theme.focus_ring()).border_color(colors.ring));
+            .hover(move |style| style.border_color(colors.ring));
 
         if let Some(focus) = self.focus {
             element = element.track_focus(&focus);
