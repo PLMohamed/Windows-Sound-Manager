@@ -5,7 +5,7 @@
 //! the element this builder returns.
 
 use gpui::prelude::*;
-use gpui::{Div, FocusHandle, SharedString, Stateful, div};
+use gpui::{AnyElement, Div, FocusHandle, Pixels, SharedString, Stateful, div};
 
 use crate::theme::{Radius, RadiusExt, Theme, control, layout, space, text};
 
@@ -15,6 +15,9 @@ pub struct Input {
     value: SharedString,
     focus: Option<FocusHandle>,
     editing: bool,
+    width: Option<Pixels>,
+    placeholder: Option<SharedString>,
+    start_aligned: bool,
 }
 
 impl Input {
@@ -24,11 +27,32 @@ impl Input {
             value: value.into(),
             focus: None,
             editing: false,
+            width: None,
+            placeholder: None,
+            start_aligned: false,
         }
     }
 
     pub fn focus(mut self, focus: FocusHandle) -> Self {
         self.focus = Some(focus);
+        self
+    }
+
+    /// Overrides the default numeric width, for text fields such as search.
+    pub fn width(mut self, width: Pixels) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    /// Shows muted helper text while the value is empty.
+    pub fn placeholder(mut self, text: impl Into<SharedString>) -> Self {
+        self.placeholder = Some(text.into());
+        self
+    }
+
+    /// Aligns the value to the leading edge for prose fields such as search.
+    pub fn start_aligned(mut self, aligned: bool) -> Self {
+        self.start_aligned = aligned;
         self
     }
 
@@ -49,7 +73,8 @@ impl Input {
             .items_center()
             .justify_center()
             .h(control::MD)
-            .w(layout::NUMERIC_WIDTH)
+            .w(self.width.unwrap_or(layout::NUMERIC_WIDTH))
+            .when(self.start_aligned, |element| element.justify_start())
             .radius(Radius::Md)
             .border_1()
             .border_color(if self.editing {
@@ -63,14 +88,25 @@ impl Input {
             .text_size(text::BASE)
             .text_color(colors.foreground)
             .cursor_pointer()
-            .hover(move |style| style.border_color(colors.ring))
-            .focus(move |style| style.shadow(theme.focus_ring()).border_color(colors.ring));
+            .hover(move |style| style.border_color(colors.ring));
 
         if let Some(focus) = self.focus {
             element = element.track_focus(&focus);
         }
 
-        element.child(self.value)
+        let content: AnyElement = if self.value.is_empty() {
+            match self.placeholder {
+                Some(placeholder) => div()
+                    .text_color(colors.muted_foreground)
+                    .child(placeholder)
+                    .into_any_element(),
+                None => div().child(self.value).into_any_element(),
+            }
+        } else {
+            div().child(self.value).into_any_element()
+        };
+
+        element.child(content)
     }
 }
 

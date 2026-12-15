@@ -50,12 +50,37 @@ id_type!(SessionId, "session");
 id_type!(RouteId, "route");
 id_type!(ProfileId, "profile");
 
+/// FNV-1a 64-bit hash used to derive stable identifiers from opaque strings.
+///
+/// Windows endpoint and session identifiers are opaque COM strings that must
+/// never reach the domain. Hashing keeps the domain IDs stable across
+/// refreshes and process restarts; the 64-bit collision probability is
+/// negligible for a machine's endpoint and session counts.
+#[must_use]
+pub fn fnv1a64(input: &str) -> u64 {
+    const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+    let mut hash = FNV_OFFSET_BASIS;
+    for byte in input.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
 #[cfg(test)]
 mod tests {
-    use super::DeviceId;
+    use super::{DeviceId, fnv1a64};
 
     #[test]
     fn formats_with_prefix() {
         assert_eq!(DeviceId::new(7).to_string(), "device:7");
+    }
+
+    #[test]
+    fn hash_is_deterministic_and_distinct() {
+        assert_eq!(fnv1a64("session-a"), fnv1a64("session-a"));
+        assert_ne!(fnv1a64("session-a"), fnv1a64("session-b"));
     }
 }

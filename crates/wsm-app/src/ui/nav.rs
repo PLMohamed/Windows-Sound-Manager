@@ -52,7 +52,6 @@ impl NavItem {
     pub fn render(self, theme: &Theme) -> Stateful<Div> {
         let colors = theme.colors;
         let selected = self.selected;
-        let theme = *theme;
 
         let bar = div()
             .flex_none()
@@ -88,12 +87,10 @@ impl NavItem {
             element.bg(TRANSPARENT).text_color(colors.muted_foreground)
         };
 
-        element = element
-            .hover(move |style| {
-                // Hovering a selected row must not erase the selection.
-                style.bg(colors.accent).text_color(colors.accent_foreground)
-            })
-            .focus(move |style| style.shadow(theme.focus_ring()).border_color(colors.ring));
+        element = element.hover(move |style| {
+            // Hovering a selected row must not erase the selection.
+            style.bg(colors.accent).text_color(colors.accent_foreground)
+        });
 
         if let Some(focus) = self.focus {
             element = element.track_focus(&focus);

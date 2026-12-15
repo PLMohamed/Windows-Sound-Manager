@@ -35,7 +35,7 @@ Named by purpose, never by hue. Views never branch on theme mode.
 | `destructive`, `destructive_fill`, `destructive_border` | Destructive text, its 10% fill, and the 50% message border |
 | `border` | Decorative separators and card outlines (still ≥ 1.45:1 against the card) |
 | `input` | Meaningful control boundaries (≥ 3:1) |
-| `ring`, `ring_soft` | Focus ring and its 50%-alpha outer glow |
+| `ring` | Hover and editing edge for inputs and the search field |
 | `system_accent` | OS accent, used only for the selected-nav bar |
 | `success`, `success_subtle` | Status text and its 10% badge fill |
 | `warning`, `warning_subtle` | Status text and its 10% badge fill |
@@ -87,7 +87,7 @@ target 24px (the Windows desktop floor). Button horizontal padding is 12 / 16 /
 
 `theme::size` owns dots (8), message markers (16), badge height (22), badge
 padding (8), brand (32), slider track (6), slider thumb (16), spinner (14),
-nav bar (2×16) and status bar (32).
+application icon (24), nav bar (2×16) and status bar (32).
 
 ### Radius
 
@@ -124,9 +124,9 @@ The status dot is static; only spinners animate.
 
 | Component | default | hover | pressed | focused | selected | disabled | loading |
 |---|---|---|---|---|---|---|---|
-| Button | yes | yes | yes | ring | — | label kept, not focusable | spinner + label, disabled |
-| Slider | yes | — | — | ring | fill | — | — |
-| Nav item | yes | accent, selection preserved | — | ring | accent + 2×16 system-accent bar | — | — |
+| Button | yes | yes | yes | — | — | label kept, not focusable | spinner + label, disabled |
+| Slider | yes | — | drag | — | fill | — | — |
+| Nav item | yes | accent, selection preserved | — | — | accent + 2×16 system-accent bar | — | — |
 | Badge | yes | — | — | — | — | — | — |
 | Card | yes | — | — | — | — | — | — |
 | Message | yes | — | — | — | — | — | spinner marker |
@@ -146,8 +146,8 @@ Variants: `Default`, `Secondary`, `Outline`, `Ghost`, `Destructive`.
 - Sizes: SM 32/12, MD 36/16 (default), LG 40/24, Icon 36×36.
 - Label 14/500. Loading replaces the leading content with a 14px spinner and
   keeps the label; the button becomes disabled.
-- Focus: 3px `ring_soft` glow plus a `ring` border, both drawn as style, so
-  layout never shifts.
+- Focus: no focus chrome. Hover, press and selection carry the state; Tab
+  order and keyboard activation still work.
 - A focused button that becomes disabled (Refresh) moves focus to the next tab
   stop in the same handler.
 
@@ -179,17 +179,22 @@ selected surface. The old dot is gone.
 ### Input
 
 36px high, `Radius::Md`, `input` border, 12px horizontal padding, 14px text,
-`shadow_xs` in Light, focus per the button rule. The volume field is 56px wide;
-views attach the numeric editing keys to the returned element.
+`shadow_xs` in Light, `ring` border on hover and while editing. The volume
+field is 56px wide;
+views attach the numeric editing keys to the returned element. A prose field
+may set `placeholder("…")` and `start_aligned(true)`; the applications search
+does both and uses the 220px `layout::SEARCH_WIDTH`. The value is left empty
+when it should show the placeholder, and the placeholder is a helper, never the
+only label.
 
 ### Slider
 
 6px `secondary` track (1px `border` in High Contrast), `primary` fill, 16px
 thumb with a 1px `primary` border and `shadow_xs` in Light (white in Light,
-`foreground` in Dark, `primary_foreground` in High Contrast). Focus draws the
-ring around the control because GPUI cannot attach a shadow to the absolutely
-positioned thumb. The keyboard contract is unchanged: arrows 5%, Page Up/Down
-10%, Home/End 0/100, 20 click segments.
+`foreground` in Dark, `primary_foreground` in High Contrast). The full 32px
+control height is the hit area: pressing anywhere jumps to that position and
+holding the button keeps the value following the pointer. Keyboard: arrows 5%,
+Page Up/Down 10%, Home/End 0/100. No focus chrome is drawn.
 
 ### Tooltip
 
@@ -204,8 +209,8 @@ Fades in over 200ms, gated by reduced motion. Actions are appended as children.
 
 Rules:
 
-- Focus is always visible and drawn as an outer shadow, so it never shifts
-  layout.
+- Focus is not drawn; hover, press, selection and editing borders carry state,
+  and no state change can shift layout.
 - Disabled controls keep their space and label; they leave hover, press, focus,
   tab order and keyboard activation.
 - One primary action per surface. Destructive actions are never primary and are
@@ -287,8 +292,8 @@ Guaranteed today:
 - Contrast asserted for every section-9 pair, both built-in themes, High
   Contrast and five real accents.
 - High contrast honors Windows system colors, including light themes.
-- Focus: 3px ring plus border on every keyboard-reachable control, with Tab
-  order wired on the root.
+- Focus: no ring or border is drawn on keyboard focus (deliberate, per the
+  product owner); Tab order is still wired on the root.
 - Color is never the only signal: dots pair with text, badges carry words, the
   default device has a badge, meters expose a number.
 - Reduced motion honored through `Theme::transition`.
@@ -304,7 +309,8 @@ Known gaps:
 - High contrast is read at startup and on appearance change; GPUI does not
   surface `WM_SETTINGCHANGE`, so a live toggle may wait for the next change.
 - Tooltips are hover-only and cannot open on keyboard focus with delay 0.
-- GPUI has no `:focus-visible`, so the ring also appears after a mouse click.
+- Keyboard focus has no visual indicator after an explicit product decision;
+  the pointer cursor and hover/press states are the only affordances.
 - GPUI 0.2.2 has no letter-spacing API, so a `-0.01em` tracking step is omitted.
 
 ### Unverified on Windows 11 (Pending)

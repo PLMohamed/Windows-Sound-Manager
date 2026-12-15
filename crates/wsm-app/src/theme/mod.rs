@@ -70,17 +70,6 @@ impl Theme {
         }
     }
 
-    /// Outer keyboard focus ring: a 3px, 50%-alpha glow drawn as a shadow so
-    /// it never changes layout. Components also set the border to `ring`.
-    pub fn focus_ring(&self) -> Vec<BoxShadow> {
-        vec![BoxShadow {
-            color: self.colors.ring_soft.into(),
-            offset: point(px(0.0), px(0.0)),
-            blur_radius: px(0.0),
-            spread_radius: px(3.0),
-        }]
-    }
-
     /// The light, barely-there shadow shadcn puts under cards and inputs.
     ///
     /// Absent in Dark and HighContrast: elevation would read as a glow there.

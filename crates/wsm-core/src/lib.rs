@@ -16,6 +16,6 @@ pub use device::{
     AudioDevice, AudioFormat, DeviceCapabilities, DeviceDirection, DeviceKind, DeviceState,
 };
 pub use error::CoreError;
-pub use ids::{ApplicationId, DeviceId, ProfileId, RouteId, SessionId};
+pub use ids::{ApplicationId, DeviceId, ProfileId, RouteId, SessionId, fnv1a64};
 pub use routing::{Route, RoutingGraph};
 pub use volume::{MuteState, Volume};

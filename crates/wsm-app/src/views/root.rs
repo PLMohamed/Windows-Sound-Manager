@@ -9,7 +9,7 @@ use gpui::{
 use crate::controller::{DeviceController, PlatformStatus};
 use crate::theme::{self, RadiusExt, Theme, size};
 use crate::ui::{self, FocusBank, StatusTone};
-use crate::views::{devices, panels};
+use crate::views::{applications, devices, panels};
 use wsm_platform::SystemAppearance;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +155,14 @@ impl Render for RootView {
                                             cx,
                                         )
                                         .into_any_element(),
+                                        Section::Applications => applications::panel(
+                                            &self.devices,
+                                            controller,
+                                            theme,
+                                            &mut self.focus,
+                                            cx,
+                                        )
+                                        .into_any_element(),
                                         _ => panels::panel(theme, active).into_any_element(),
                                     }),
                             ),
@@ -235,6 +243,12 @@ fn nav_item(
             view.update(cx, |this, cx| {
                 if this.active != section {
                     this.active = section;
+                    // Session tracking only runs while the applications view is
+                    // visible; other sections do not pay for WASAPI session
+                    // callbacks or polling.
+                    this.devices.update(cx, |controller, cx| {
+                        controller.set_session_tracking(section == Section::Applications, cx);
+                    });
                     cx.notify();
                 }
             });

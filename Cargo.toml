@@ -15,6 +15,7 @@ publish = false
 
 [workspace.dependencies]
 gpui = "0.2.2"
+image = { version = "0.25", default-features = false }
 anyhow = "1.0"
 thiserror = "2.0"
 tracing = "0.1"
@@ -29,6 +30,7 @@ windows = { version = "0.62", features = [
     "Win32_Media_Audio",
     "Win32_Media_Audio_Endpoints",
     "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_ProcessStatus",

@@ -21,4 +21,7 @@ pub use appearance::{HighContrastColors, Rgb, SystemAppearance, read_system_appe
 pub use devices::{DeviceControl, DeviceProvider, EndpointLevel, stable_device_id};
 pub use error::PlatformError;
 pub use notifications::{PlatformEvent, PlatformEventSink};
+pub use sessions::{
+    AppIcon, ApplicationIcon, SessionSnapshot, stable_application_id, stable_session_id,
+};
 pub use worker::{PlatformCommand, PlatformWorker};

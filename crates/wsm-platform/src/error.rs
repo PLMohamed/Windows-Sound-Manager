@@ -1,6 +1,6 @@
 //! Platform adapter errors.
 
-use wsm_core::DeviceId;
+use wsm_core::{ApplicationId, DeviceId};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PlatformError {
@@ -12,6 +12,9 @@ pub enum PlatformError {
 
     #[error("device not found: {0}")]
     DeviceNotFound(DeviceId),
+
+    #[error("application not found: {0}")]
+    ApplicationNotFound(ApplicationId),
 
     #[error("the platform worker is not running")]
     WorkerUnavailable,

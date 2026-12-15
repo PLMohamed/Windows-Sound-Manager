@@ -75,6 +75,14 @@ pub struct AudioSession {
     pub state: SessionState,
     pub volume: Volume,
     pub mute: MuteState,
+    /// Process that owns the session; `0` for the system-sounds session.
+    pub process_id: ProcessId,
+    /// WASAPI session identifier, shared by sessions of the same stream.
+    pub session_identifier: String,
+    /// WASAPI session instance identifier; the stable key for updates.
+    pub instance_id: String,
+    /// True for the Windows system-sounds session.
+    pub is_system: bool,
 }
 
 impl AudioSession {

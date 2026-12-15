@@ -219,8 +219,7 @@ impl Button {
                     .border_color(hover_border)
                     .text_color(hover_foreground)
             })
-            .active(move |style| style.bg(colors.secondary))
-            .focus(move |style| style.shadow(theme.focus_ring()).border_color(colors.ring));
+            .active(move |style| style.bg(colors.secondary));
 
         if let Some(focus) = self.focus {
             element = element.track_focus(&focus);
