@@ -6,7 +6,14 @@
 
 pub mod engine;
 pub mod error;
+pub mod format;
 pub mod mixer;
 
 pub use engine::{AudioEngine, EngineConfig, EngineState, NullEngine};
 pub use error::AudioError;
+pub use format::{
+    ChannelLayout, INTERNAL_CHANNELS, INTERNAL_FORMAT, INTERNAL_LAYOUT, INTERNAL_SAMPLE_RATE,
+    PcmFormat, SampleBuffer, bytes_for_frames, decode_interleaved, decode_sample,
+    encode_interleaved, encode_sample, frames_for_ms, internal_frame_bytes, map_channels,
+    pcm_format_for_device, samples_for_frames,
+};
