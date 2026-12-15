@@ -74,6 +74,9 @@ pub struct DeviceController {
     pending_volumes: HashMap<ApplicationId, PendingVolumeWrite>,
     last_error: Option<String>,
     volume_edit: Option<VolumeEdit>,
+    /// True when the controller serves deterministic screenshot fixtures
+    /// instead of the platform worker.
+    preview: bool,
 }
 
 impl DeviceController {
@@ -92,11 +95,33 @@ impl DeviceController {
             pending_volumes: HashMap::new(),
             last_error: None,
             volume_edit: None,
+            preview: false,
         };
 
         controller.restart_worker(cx);
         controller.spawn_event_pump(cx);
         controller
+    }
+
+    /// Builds a controller backed by fixed preview fixtures for UI screenshots.
+    pub fn new_preview(_cx: &mut Context<Self>) -> Self {
+        let fixtures = crate::preview::fixtures();
+        Self {
+            worker: None,
+            devices: fixtures.devices,
+            sessions: fixtures.sessions,
+            applications: fixtures.applications,
+            icons: HashMap::new(),
+            search: String::new(),
+            status: PlatformStatus::Connected,
+            loading: false,
+            sessions_loading: false,
+            track_sessions: false,
+            pending_volumes: HashMap::new(),
+            last_error: None,
+            volume_edit: None,
+            preview: true,
+        }
     }
 
     #[must_use]
@@ -177,6 +202,9 @@ impl DeviceController {
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.preview {
+            return;
+        }
         self.loading = true;
         if let Some(worker) = &self.worker
             && let Err(error) = worker.refresh()
@@ -187,6 +215,9 @@ impl DeviceController {
     }
 
     pub fn restart(&mut self, cx: &mut Context<Self>) {
+        if self.preview {
+            return;
+        }
         self.restart_worker(cx);
         cx.notify();
     }
@@ -343,7 +374,7 @@ impl DeviceController {
             return;
         }
         self.track_sessions = enabled;
-        if enabled {
+        if enabled && !self.preview {
             self.sessions_loading = true;
         }
         self.send_session_tracking();
@@ -351,6 +382,9 @@ impl DeviceController {
     }
 
     pub fn refresh_sessions(&mut self, cx: &mut Context<Self>) {
+        if self.preview {
+            return;
+        }
         self.sessions_loading = true;
         if let Some(worker) = &self.worker
             && let Err(error) = worker.refresh_sessions()

@@ -44,19 +44,23 @@ jobs:
         working-directory: head
         run: cargo build -p wsm-app
 
-      - name: Capture pull request screenshot
+      - name: Capture pull request screenshots
         shell: pwsh
         working-directory: head
-        run: ./scripts/capture-ui.ps1 -Exe ./target/debug/windows-sound-manager.exe -Output ./ui-screenshots/after.png
+        run: |
+          ./scripts/capture-ui.ps1 -Exe ./target/debug/windows-sound-manager.exe -Output ./ui-screenshots/after-devices.png -Section devices
+          ./scripts/capture-ui.ps1 -Exe ./target/debug/windows-sound-manager.exe -Output ./ui-screenshots/after-applications.png -Section applications
 
       - name: Build base revision
         working-directory: base
         run: cargo build -p wsm-app
 
-      - name: Capture base screenshot
+      - name: Capture base screenshots
         shell: pwsh
         working-directory: base
-        run: ../head/scripts/capture-ui.ps1 -Exe ./target/debug/windows-sound-manager.exe -Output ./ui-screenshots/before.png
+        run: |
+          ../head/scripts/capture-ui.ps1 -Exe ./target/debug/windows-sound-manager.exe -Output ./ui-screenshots/before-devices.png -Section devices
+          ../head/scripts/capture-ui.ps1 -Exe ./target/debug/windows-sound-manager.exe -Output ./ui-screenshots/before-applications.png -Section applications
 
       - name: Publish screenshot branch
         if: github.event.pull_request.head.repo.full_name == github.repository
@@ -70,14 +74,16 @@ jobs:
           branch="ui-screenshots/pr-${PR_NUMBER}"
           rm -rf publish
           mkdir -p publish
-          cp head/ui-screenshots/after.png publish/after.png
-          cp base/ui-screenshots/before.png publish/before.png
+          cp head/ui-screenshots/after-devices.png publish/after-devices.png
+          cp head/ui-screenshots/after-applications.png publish/after-applications.png
+          cp base/ui-screenshots/before-devices.png publish/before-devices.png
+          cp base/ui-screenshots/before-applications.png publish/before-applications.png
           cd publish
           git init -q
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -q -b "$branch"
-          git add before.png after.png
+          git add before-devices.png before-applications.png after-devices.png after-applications.png
           git commit -q -m "UI screenshots for PR #${PR_NUMBER}"
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/${REPOSITORY}.git" "$branch"
 
@@ -86,8 +92,10 @@ jobs:
         with:
           name: ui-screenshots-pr-${{ github.event.pull_request.number }}
           path: |
-            head/ui-screenshots/after.png
-            base/ui-screenshots/before.png
+            head/ui-screenshots/after-devices.png
+            head/ui-screenshots/after-applications.png
+            base/ui-screenshots/before-devices.png
+            base/ui-screenshots/before-applications.png
           if-no-files-found: error
 
       - name: Update pull request body
@@ -105,11 +113,12 @@ jobs:
               start,
               '### UI screenshots',
               '',
-              '| Before | After |',
-              '| --- | --- |',
-              `| ![before](${base}/before.png?raw=true) | ![after](${base}/after.png?raw=true) |`,
+              '| View | Before | After |',
+              '| --- | --- | --- |',
+              `| Devices | ![before devices](${base}/before-devices.png?raw=true) | ![after devices](${base}/after-devices.png?raw=true) |`,
+              `| Applications | ![before applications](${base}/before-applications.png?raw=true) | ![after applications](${base}/after-applications.png?raw=true) |`,
               '',
-              '_Captured automatically on a Windows runner. The machine has no audio endpoints, so device-specific states may differ from a real desktop._',
+              '_Captured automatically on a Windows runner. The runner has no audio endpoints, so revisions with the built-in preview mode render deterministic fixture devices and applications; older revisions show the live empty state._',
               end,
             ].join('\n');
 

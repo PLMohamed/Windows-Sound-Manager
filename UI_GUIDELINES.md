@@ -319,10 +319,11 @@ Known gaps:
   scaling.
 - Keyboard-only walk with a screen reader.
 - Live theme and high-contrast toggling while the app runs.
-- Before/after screenshots for Devices in loaded, loading, empty and error
-  states in all three modes. The CI capture script renders one live frame per
-  run and has no state override, so only the live state can be captured; the
-  rest are Pending.
+- Before/after screenshots for Devices and Applications in loaded state in all
+  three modes. The CI capture script passes `--preview devices|applications`
+  so machines without audio hardware render deterministic fixture devices and
+  applications instead of empty states. Loading, empty and error screens still
+  have no preview switch and are Pending.
 - The status spinner is an opacity pulse rather than a rotating arc because
   GPUI 0.2.2 cannot rotate a `div`. It still runs at 1s linear and is gated by
   reduced motion.

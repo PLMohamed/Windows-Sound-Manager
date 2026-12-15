@@ -2,7 +2,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $Exe,
     [Parameter(Mandatory = $true)]
-    [string] $Output
+    [string] $Output,
+    [ValidateSet('devices', 'applications')]
+    [string] $Section = 'devices'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,7 +51,9 @@ public static class WsmWindow {
 }
 '@
 
-$process = Start-Process -FilePath $exePath -PassThru
+# Revisions without preview support ignore the arguments and show the empty
+# live state; newer revisions render deterministic preview fixtures.
+$process = Start-Process -FilePath $exePath -ArgumentList @('--preview', $Section) -PassThru
 try {
     $deadline = (Get-Date).AddSeconds(30)
     do {
