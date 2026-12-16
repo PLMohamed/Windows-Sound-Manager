@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::controller::{DeviceController, PlatformStatus};
+use crate::preview::PreviewView;
 use crate::theme::{self, RadiusExt, Theme, size};
 use crate::ui::{self, FocusBank, StatusTone};
 use crate::views::{applications, devices, panels};
@@ -72,9 +73,22 @@ pub struct RootView {
 }
 
 impl RootView {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let devices = cx.new(DeviceController::new);
+    pub fn new(window: &mut Window, cx: &mut Context<Self>, preview: Option<PreviewView>) -> Self {
+        let devices = match preview {
+            Some(_) => cx.new(DeviceController::new_preview),
+            None => cx.new(DeviceController::new),
+        };
         let devices_subscription = cx.observe(&devices, |_, _, cx| cx.notify());
+
+        let active = match preview {
+            Some(PreviewView::Applications) => Section::Applications,
+            _ => Section::Devices,
+        };
+        if active == Section::Applications {
+            devices.update(cx, |controller, cx| {
+                controller.set_session_tracking(true, cx);
+            });
+        }
 
         // Start-up order matters: read settings-backed appearance before the
         // first frame so the window does not flash the wrong theme.
@@ -88,7 +102,7 @@ impl RootView {
         });
 
         Self {
-            active: Section::Devices,
+            active,
             devices,
             theme,
             appearance,

@@ -3,11 +3,12 @@
 use gpui::prelude::*;
 use gpui::{App, Application, Bounds, WindowBounds, WindowOptions, size};
 
+use crate::preview::PreviewView;
 use crate::theme::layout;
 use crate::views::RootView;
 
-pub fn run() {
-    Application::new().run(|cx: &mut App| {
+pub fn run(preview: Option<PreviewView>) {
+    Application::new().run(move |cx: &mut App| {
         let bounds = Bounds::centered(
             None,
             size(layout::DEFAULT_WINDOW_WIDTH, layout::DEFAULT_WINDOW_HEIGHT),
@@ -22,7 +23,7 @@ pub fn run() {
                 window_min_size: Some(size(layout::MIN_WINDOW_WIDTH, layout::MIN_WINDOW_HEIGHT)),
                 ..Default::default()
             },
-            |window, cx| cx.new(|cx| RootView::new(window, cx)),
+            |window, cx| cx.new(|cx| RootView::new(window, cx, preview)),
         ) {
             tracing::error!(%error, "failed to open the main window");
             return;

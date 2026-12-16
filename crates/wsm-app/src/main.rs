@@ -3,6 +3,7 @@
 mod app;
 mod applications;
 mod controller;
+mod preview;
 mod theme;
 mod ui;
 mod views;
@@ -11,11 +12,13 @@ use tracing_subscriber::EnvFilter;
 
 fn main() {
     init_logging();
+    let preview = preview::PreviewView::from_args(std::env::args().skip(1));
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
+        preview = preview.is_some(),
         "starting Windows Sound Manager"
     );
-    app::run();
+    app::run(preview);
 }
 
 fn init_logging() {
