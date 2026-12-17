@@ -8,6 +8,7 @@ pub mod engine;
 pub mod error;
 pub mod format;
 pub mod mixer;
+pub mod render;
 
 pub use engine::{AudioEngine, EngineConfig, EngineState, NullEngine};
 pub use error::AudioError;
@@ -17,3 +18,4 @@ pub use format::{
     encode_interleaved, encode_sample, frames_for_ms, internal_frame_bytes, map_channels,
     pcm_format_for_device, samples_for_frames,
 };
+pub use render::{FrameSource, RenderOptions, RenderStats, RenderStream};
