@@ -239,7 +239,7 @@ mod windows_backend {
     use std::sync::mpsc::{self, SyncSender};
     use std::thread::{self, JoinHandle};
 
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows::Win32::Media::Audio::{
         AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
         AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
@@ -247,11 +247,8 @@ mod windows_backend {
         IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
         WAVEFORMATEXTENSIBLE_0, eRender,
     };
-    use windows::Win32::System::Com::{
-        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-        CoUninitialize,
-    };
-    use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
+    use windows::Win32::System::Threading::WaitForSingleObject;
     use windows::core::GUID;
 
     use super::{
@@ -259,6 +256,7 @@ mod windows_backend {
         RenderStream, WAVE_FORMAT_EXTENSIBLE, WAVE_FORMAT_IEEE_FLOAT, WAVE_FORMAT_PCM,
         mix_pcm_format, stable_device_id,
     };
+    use crate::com::{ComApartment, EventHandle};
     use crate::error::AudioError;
     use crate::format::{
         ChannelLayout, INTERNAL_CHANNELS, INTERNAL_LAYOUT, INTERNAL_SAMPLE_RATE, PcmFormat,
@@ -299,38 +297,6 @@ mod windows_backend {
                     code.0 as u32
                 ),
             }
-        }
-    }
-
-    /// Owns the COM initialization of the render thread.
-    struct ComApartment;
-
-    impl ComApartment {
-        fn init() -> Result<Self, AudioError> {
-            // SAFETY: called once per render thread before any COM object is
-            // created on it. MTA matches the audio engine's worker model.
-            let result = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-            result
-                .ok()
-                .map_err(|error| classify("CoInitializeEx", &error))
-                .map(|()| Self)
-        }
-    }
-
-    impl Drop for ComApartment {
-        fn drop(&mut self) {
-            // SAFETY: balances the successful `CoInitializeEx` in `init`.
-            unsafe { CoUninitialize() };
-        }
-    }
-
-    /// Owns the render event handle and closes it on drop.
-    struct EventHandle(HANDLE);
-
-    impl Drop for EventHandle {
-        fn drop(&mut self) {
-            // SAFETY: the handle was created by `CreateEventW` and is closed once.
-            let _ = unsafe { CloseHandle(self.0) };
         }
     }
 
@@ -576,9 +542,7 @@ mod windows_backend {
 
             // SAFETY: the client is initialized; the event handle is owned by
             // the returned stream and outlives the client.
-            let event = unsafe { CreateEventW(None, false, false, None) }
-                .map_err(|error| classify("CreateEventW", &error))?;
-            let event = EventHandle(event);
+            let event = EventHandle::create().map_err(|error| classify("CreateEventW", &error))?;
             // SAFETY: the event handle lives on this thread until the stream stops.
             unsafe { client.SetEventHandle(event.0) }
                 .map_err(|error| classify("IAudioClient::SetEventHandle", &error))?;
@@ -862,7 +826,7 @@ mod windows_backend {
         let apartment = match ComApartment::init() {
             Ok(apartment) => apartment,
             Err(error) => {
-                let _ = init_tx.send(Err(error));
+                let _ = init_tx.send(Err(classify("CoInitializeEx", &error)));
                 return;
             }
         };

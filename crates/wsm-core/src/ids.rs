@@ -48,6 +48,7 @@ id_type!(DeviceId, "device");
 id_type!(ApplicationId, "app");
 id_type!(SessionId, "session");
 id_type!(RouteId, "route");
+id_type!(SourceId, "source");
 id_type!(ProfileId, "profile");
 
 /// FNV-1a 64-bit hash used to derive stable identifiers from opaque strings.

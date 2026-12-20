@@ -19,4 +19,7 @@ pub enum AudioError {
 
     #[error("capture session failed: {0}")]
     CaptureFailure(String),
+
+    #[error("capture source ended: {0}")]
+    CaptureEnded(String),
 }
