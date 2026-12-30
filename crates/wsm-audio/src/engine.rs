@@ -3,6 +3,7 @@
 use wsm_core::{AudioFormat, DeviceId, RouteId};
 
 use crate::AudioError;
+use crate::thread::AudioThreadStats;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum EngineState {
@@ -52,8 +53,9 @@ impl EngineConfig {
     }
 }
 
-/// A routing update delivered to the engine.
-#[derive(Debug, Clone, PartialEq)]
+/// A routing update delivered to the audio thread through the bounded command
+/// channel.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum EngineCommand {
     AddRoute {
         route: RouteId,
@@ -71,6 +73,22 @@ pub enum EngineCommand {
         muted: bool,
     },
     Shutdown,
+}
+
+/// An event sent from the audio thread back to the control thread through the
+/// bounded event channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineEvent {
+    /// The audio thread initialized and started its deadline loop. `mmcss`
+    /// reports whether real-time MMCSS registration succeeded.
+    Started { mmcss: bool },
+    /// State snapshot published after each rendered or silence cycle.
+    Snapshot(AudioThreadStats),
+    /// The thread woke too late, delivered a silence cycle, and reset its
+    /// deadline so the next cycle recovers. The control thread logs this event.
+    LateDeadline { cycle: u64, lateness_us: u64 },
+    /// The audio thread exited its loop.
+    Stopped,
 }
 
 pub trait AudioEngine: Send {

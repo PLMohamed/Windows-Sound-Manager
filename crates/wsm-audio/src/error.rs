@@ -22,4 +22,7 @@ pub enum AudioError {
 
     #[error("capture source ended: {0}")]
     CaptureEnded(String),
+
+    #[error("audio thread failed: {0}")]
+    ThreadFailure(String),
 }
