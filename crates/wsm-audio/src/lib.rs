@@ -4,12 +4,22 @@
 //! real-time thread. This crate currently defines the boundaries and the pure
 //! mixing primitives that can be tested without audio hardware.
 
+pub mod capture;
 pub mod engine;
 pub mod error;
 pub mod format;
 pub mod mixer;
+pub mod render;
+pub mod ring;
+pub mod thread;
 
-pub use engine::{AudioEngine, EngineConfig, EngineState, NullEngine};
+#[cfg(windows)]
+mod com;
+
+pub use capture::{
+    CaptureOptions, CapturePacket, CapturePacketFlags, CaptureSink, CaptureSource, CaptureStats,
+};
+pub use engine::{AudioEngine, EngineCommand, EngineConfig, EngineEvent, EngineState, NullEngine};
 pub use error::AudioError;
 pub use format::{
     ChannelLayout, INTERNAL_CHANNELS, INTERNAL_FORMAT, INTERNAL_LAYOUT, INTERNAL_SAMPLE_RATE,
@@ -17,3 +27,8 @@ pub use format::{
     encode_interleaved, encode_sample, frames_for_ms, internal_frame_bytes, map_channels,
     pcm_format_for_device, samples_for_frames,
 };
+pub use render::{FrameSource, RenderOptions, RenderStats, RenderStream};
+pub use ring::{
+    AudioRing, ChannelReceiver, ChannelSender, RingConsumer, RingProducer, bounded_channel,
+};
+pub use thread::{AudioProcessor, AudioThread, AudioThreadOptions, AudioThreadStats};
