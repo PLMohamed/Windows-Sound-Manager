@@ -19,6 +19,12 @@ use crate::error::AudioError;
 /// Default input FIFO capacity in frames (about 170 ms at 48 kHz).
 const DEFAULT_CAPACITY_FRAMES: usize = 8_192;
 
+/// Fixed-point scale for the selectable output/input ratio adjustment.
+const RATIO_SCALE: i64 = 1_000_000;
+
+/// Bounds for [`Resampler::set_ratio_offset_ppm`] (about ±10%).
+const MAX_RATIO_OFFSET_PPM: i32 = 100_000;
+
 /// Counters for one [`Resampler`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ResampleStats {
@@ -45,13 +51,17 @@ pub struct Resampler {
     output_rate: u32,
     channels: usize,
     passthrough: bool,
+    /// Adjustment to the output/input ratio in parts per million. Positive
+    /// values produce slightly more output frames per input frame.
+    ratio_offset_ppm: i32,
     buffer: Box<[f32]>,
     capacity_frames: usize,
     len_frames: usize,
-    /// Position of the next output frame in units of `1 / output_rate` input
-    /// frames, relative to the first buffered frame. Integer units keep the
-    /// phase exact over arbitrarily long runs.
-    phase_units: u64,
+    /// Position of the next output frame in units of
+    /// `1 / (output_rate * RATIO_SCALE)` input frames, relative to the first
+    /// buffered frame. Integer units keep the phase exact over arbitrarily
+    /// long runs and across ratio changes.
+    phase_units: u128,
     input_frames: u64,
     output_frames: u64,
     dropped_frames: u64,
@@ -97,6 +107,7 @@ impl Resampler {
             output_rate,
             channels,
             passthrough: input_rate == output_rate,
+            ratio_offset_ppm: 0,
             buffer: vec![0.0; sample_capacity].into_boxed_slice(),
             capacity_frames,
             len_frames: 0,
@@ -105,6 +116,25 @@ impl Resampler {
             output_frames: 0,
             dropped_frames: 0,
         })
+    }
+
+    /// Creates a resampler that always interpolates, even when the input and
+    /// output rates match.
+    ///
+    /// Drift correction uses this so changing [`Self::set_ratio_offset_ppm`]
+    /// from zero during playback never switches algorithms or inserts a
+    /// discontinuity. The lookahead is the same as any other interpolated
+    /// conversion (see [`Self::latency_frames`]).
+    pub fn with_ratio_control(
+        input_rate: u32,
+        output_rate: u32,
+        channels: u16,
+        capacity_frames: usize,
+    ) -> Result<Self, AudioError> {
+        let mut resampler =
+            Self::with_capacity(input_rate, output_rate, channels, capacity_frames)?;
+        resampler.passthrough = false;
+        Ok(resampler)
     }
 
     /// Input sample rate in Hz.
@@ -125,10 +155,49 @@ impl Resampler {
         self.channels
     }
 
-    /// True when input and output rates match and `process` copies frames.
+    /// True when input and output rates match, the ratio offset is zero, and
+    /// `process` copies frames bit-exactly.
     #[must_use]
     pub const fn is_passthrough(&self) -> bool {
         self.passthrough
+    }
+
+    /// Current output/input ratio adjustment in parts per million.
+    #[must_use]
+    pub const fn ratio_offset_ppm(&self) -> i32 {
+        self.ratio_offset_ppm
+    }
+
+    /// Sets the output/input ratio adjustment in parts per million.
+    ///
+    /// A positive value makes the converter emit `1 + ppm / 1_000_000` output
+    /// frames per input frame (stretching the signal slightly down in pitch);
+    /// a negative value consumes slightly more input per output. The phase is
+    /// preserved across calls, so the ratio can be slewed gradually on the
+    /// audio path without clicks. A non-zero offset permanently leaves
+    /// bit-exact passthrough mode; use [`Self::with_ratio_control`] at stream
+    /// start when the ratio may change later.
+    pub fn set_ratio_offset_ppm(&mut self, ppm: i32) {
+        let ppm = ppm.clamp(-MAX_RATIO_OFFSET_PPM, MAX_RATIO_OFFSET_PPM);
+        if ppm != 0 {
+            self.passthrough = false;
+        }
+        self.ratio_offset_ppm = ppm;
+    }
+
+    /// Fixed denominator for `phase_units`: input frames are scaled by
+    /// `output_rate * RATIO_SCALE` and stay comparable when the ratio moves.
+    fn phase_denominator(&self) -> u128 {
+        u128::from(self.output_rate) * RATIO_SCALE as u128
+    }
+
+    /// Input-frame advance per output frame in `phase_units`, including the
+    /// current ratio offset. Integer division error is below
+    /// `1 / (output_rate * RATIO_SCALE)` input frames per output frame.
+    fn phase_increment(&self) -> u128 {
+        let numerator = u128::from(self.input_rate) * RATIO_SCALE as u128 * RATIO_SCALE as u128;
+        let denominator = (RATIO_SCALE + i64::from(self.ratio_offset_ppm)) as u128;
+        numerator / denominator
     }
 
     /// Algorithmic latency of the converter in output frames.
@@ -169,9 +238,9 @@ impl Resampler {
         if self.passthrough {
             return output_frames;
         }
-        let last = u128::from(self.input_rate) * (output_frames as u128 - 1)
-            / u128::from(self.output_rate);
-        let frames = last + 3;
+        let last = self.phase_increment() * (output_frames as u128 - 1);
+        let last_index = last / self.phase_denominator();
+        let frames = last_index + 3;
         usize::try_from(frames).unwrap_or(usize::MAX)
     }
 
@@ -189,9 +258,8 @@ impl Resampler {
         if self.passthrough {
             return output_frames.saturating_sub(self.len_frames);
         }
-        let last = u128::from(self.phase_units)
-            + u128::from(self.input_rate) * (output_frames as u128 - 1);
-        let last_index = last / u128::from(self.output_rate);
+        let last = self.phase_units + self.phase_increment() * (output_frames as u128 - 1);
+        let last_index = last / self.phase_denominator();
         let required = usize::try_from(last_index + 3).unwrap_or(usize::MAX);
         required.saturating_sub(self.len_frames)
     }
@@ -269,12 +337,13 @@ impl Resampler {
     }
 
     fn process_interpolated(&mut self, output: &mut [f32], output_capacity: usize) -> usize {
-        let output_rate = u64::from(self.output_rate);
+        let denominator = self.phase_denominator();
+        let increment = self.phase_increment();
         let channels = self.channels;
         let mut written = 0;
 
         while written < output_capacity {
-            let base_u64 = self.phase_units / output_rate;
+            let base_u64 = self.phase_units / denominator;
             let Ok(base) = usize::try_from(base_u64) else {
                 break;
             };
@@ -285,8 +354,8 @@ impl Resampler {
                 break;
             }
 
-            let remainder = self.phase_units % output_rate;
-            let fraction = remainder as f32 / output_rate as f32;
+            let remainder = self.phase_units % denominator;
+            let fraction = (remainder as f64 / denominator as f64) as f32;
             for channel in 0..channels {
                 let p1 = self.buffer[base * channels + channel];
                 let p2 = self.buffer[(base + 1) * channels + channel];
@@ -300,7 +369,7 @@ impl Resampler {
             }
 
             written += 1;
-            self.phase_units = self.phase_units.wrapping_add(u64::from(self.input_rate));
+            self.phase_units += increment;
         }
 
         written
@@ -309,16 +378,16 @@ impl Resampler {
     /// Drops frames that no future output needs, keeping one frame of history
     /// before the next interpolation position.
     fn discard_consumed_history(&mut self) {
-        let output_rate = u64::from(self.output_rate);
-        let base = self.phase_units / output_rate;
-        let keep_from = usize::try_from(base.saturating_sub(1))
-            .unwrap_or(usize::MAX)
-            .min(self.len_frames);
+        let denominator = self.phase_denominator();
+        let base = (self.phase_units / denominator)
+            .try_into()
+            .unwrap_or(usize::MAX);
+        let keep_from = base.saturating_sub(1).min(self.len_frames);
         if keep_from == 0 {
             return;
         }
         self.remove_prefix(keep_from);
-        self.phase_units -= (keep_from as u64) * output_rate;
+        self.phase_units -= keep_from as u128 * denominator;
     }
 
     fn remove_prefix(&mut self, frames: usize) {
@@ -659,5 +728,84 @@ mod tests {
         let second = resampler.process(&[], &mut output);
         assert!(second > 0);
         assert_eq!(resampler.dropped_frames(), 0);
+    }
+
+    #[test]
+    fn ratio_control_interpolates_even_at_equal_rates() {
+        let mut resampler =
+            Resampler::with_ratio_control(48_000, 48_000, 2, 64).expect("valid resampler");
+        assert!(!resampler.is_passthrough());
+        assert_eq!(resampler.latency_frames(), 2);
+
+        let input: Vec<f32> = (0..10)
+            .flat_map(|frame| [frame as f32, -(frame as f32)])
+            .collect();
+        let mut output = vec![0.0_f32; 20 * 2];
+        let written = resampler.process(&input, &mut output);
+        assert_eq!(written, 8);
+        for frame in 0..written {
+            assert_eq!(output[frame * 2], frame as f32);
+            assert_eq!(output[frame * 2 + 1], -(frame as f32));
+        }
+        assert!(!resampler.is_passthrough());
+    }
+
+    #[test]
+    fn ratio_offset_stretches_and_compresses_output_without_drift() {
+        const INPUT_FRAMES: usize = 20_000;
+        for ppm in [100_i32, -100_i32] {
+            let mut resampler = Resampler::with_ratio_control(48_000, 48_000, 2, INPUT_FRAMES + 64)
+                .expect("valid resampler");
+            resampler.set_ratio_offset_ppm(ppm);
+            assert_eq!(resampler.ratio_offset_ppm(), ppm);
+
+            let input = vec![0.25_f32; INPUT_FRAMES * 2];
+            let capacity = INPUT_FRAMES + 256;
+            let mut output = vec![0.0_f32; capacity * 2];
+            let written = resampler.process(&input, &mut output);
+            let expected = (INPUT_FRAMES as f64) * (1.0 + f64::from(ppm) / 1_000_000.0);
+            // Two frames of interpolation lookahead remain buffered.
+            assert!(
+                (written as f64 - expected).abs() <= 4.0,
+                "ppm {ppm}: wrote {written}, expected about {expected}"
+            );
+            assert_eq!(resampler.dropped_frames(), 0);
+        }
+    }
+
+    #[test]
+    fn changing_ratio_mid_stream_keeps_the_signal_continuous() {
+        let mut resampler =
+            Resampler::with_ratio_control(48_000, 48_000, 2, 256).expect("valid resampler");
+        let input = vec![0.5_f32; 512 * 2];
+        let mut output = vec![0.0_f32; 128 * 2];
+
+        let first = resampler.process(&input[..256 * 2], &mut output);
+        assert!(first > 0);
+        assert!(output[..first * 2].iter().all(|sample| *sample == 0.5));
+
+        resampler.set_ratio_offset_ppm(500);
+        let second = resampler.process(&input[256 * 2..384 * 2], &mut output);
+        assert!(second > 0);
+        assert!(output[..second * 2].iter().all(|sample| *sample == 0.5));
+
+        resampler.set_ratio_offset_ppm(-500);
+        let third = resampler.process(&input[384 * 2..512 * 2], &mut output);
+        assert!(third > 0);
+        assert!(output[..third * 2].iter().all(|sample| *sample == 0.5));
+    }
+
+    #[test]
+    fn ratio_offset_is_clamped_and_non_zero_leaves_passthrough() {
+        let mut resampler = Resampler::new(48_000, 48_000, 2).expect("valid resampler");
+        assert!(resampler.is_passthrough());
+        resampler.set_ratio_offset_ppm(200_000);
+        assert_eq!(resampler.ratio_offset_ppm(), 100_000);
+        assert!(!resampler.is_passthrough());
+        resampler.set_ratio_offset_ppm(-200_000);
+        assert_eq!(resampler.ratio_offset_ppm(), -100_000);
+        resampler.set_ratio_offset_ppm(0);
+        assert_eq!(resampler.ratio_offset_ppm(), 0);
+        assert!(!resampler.is_passthrough());
     }
 }

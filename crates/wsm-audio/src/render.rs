@@ -68,6 +68,16 @@ impl RenderOptions {
 /// silence and counted as an underrun.
 pub trait FrameSource: Send + 'static {
     fn fill(&mut self, output: &mut [f32]) -> usize;
+
+    /// Receives an endpoint clock observation from the render thread.
+    ///
+    /// `position_frames` is `IAudioClock2::GetDevicePosition`'s raw device
+    /// position in frames and `qpc_100ns` is its correlated QPC timestamp in
+    /// 100 ns units. Runs on the render thread and must not allocate, lock,
+    /// block, log, or panic. The default is a no-op for simple sources.
+    fn on_clock_sample(&mut self, _position_frames: u64, _qpc_100ns: u64) {}
+
+    // Keep the blanket FnMut impl usable for clock-agnostic sources.
 }
 
 impl<F> FrameSource for F
@@ -238,14 +248,15 @@ mod windows_backend {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{self, SyncSender};
     use std::thread::{self, JoinHandle};
+    use std::time::{Duration, Instant};
 
     use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows::Win32::Media::Audio::{
         AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
         AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-        DEVICE_STATE_ACTIVE, IAudioClient, IAudioRenderClient, IMMDevice, IMMDeviceCollection,
-        IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
-        WAVEFORMATEXTENSIBLE_0, eRender,
+        DEVICE_STATE_ACTIVE, IAudioClient, IAudioClock2, IAudioRenderClient, IMMDevice,
+        IMMDeviceCollection, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX,
+        WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eRender,
     };
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
     use windows::Win32::System::Threading::WaitForSingleObject;
@@ -268,6 +279,11 @@ mod windows_backend {
     /// How long the render thread waits for the endpoint event before checking
     /// for shutdown. Bounds how long `stop` can take to notice the request.
     const WAIT_SLICE_MS: u32 = 50;
+
+    /// If the endpoint makes no progress for this long (no frames written to
+    /// WASAPI), the render thread records a fault and stops so the stalled
+    /// output is isolated instead of spinning forever.
+    const STALL_TIMEOUT: Duration = Duration::from_secs(5);
 
     /// GUIDs from `ksmedia.h`.
     const KSDATAFORMAT_SUBTYPE_IEEE_FLOAT: GUID =
@@ -457,6 +473,8 @@ mod windows_backend {
     struct RenderClient {
         client: IAudioClient,
         render: IAudioRenderClient,
+        /// Raw hardware clock service used for drift estimation when available.
+        clock: Option<IAudioClock2>,
         event: EventHandle,
         buffer_size: u32,
         encoding: OutputEncoding,
@@ -567,6 +585,10 @@ mod windows_backend {
             let render: IAudioRenderClient = unsafe { client.GetService() }.map_err(|error| {
                 classify("IAudioClient::GetService(IAudioRenderClient)", &error)
             })?;
+            // IAudioClock2 is optional; without it the output source falls back
+            // to ring-fill feedback only and reports no clock estimate.
+            // SAFETY: the client is initialized and on this thread.
+            let clock: Option<IAudioClock2> = unsafe { client.GetService() }.ok();
             // SAFETY: the client is initialized and on this thread.
             let buffer_size = unsafe { client.GetBufferSize() }
                 .map_err(|error| classify("IAudioClient::GetBufferSize", &error))?;
@@ -622,12 +644,14 @@ mod windows_backend {
                 endpoint_rate = mix.sample_rate,
                 internal_rate = INTERNAL_SAMPLE_RATE,
                 resampled = internal_frames != frames,
+                clock_available = clock.is_some(),
                 "render client buffers allocated"
             );
 
             Ok(Self {
                 client,
                 render,
+                clock,
                 event,
                 buffer_size,
                 encoding,
@@ -670,11 +694,15 @@ mod windows_backend {
         }
 
         /// Writes one buffer to the endpoint. Runs on the render thread.
+        ///
+        /// Returns the number of whole frames written, which is `0` when the
+        /// endpoint buffer is currently full. The render loop uses this to
+        /// detect an endpoint that has stopped consuming audio.
         fn write_frames(
             &mut self,
             source: &mut dyn FrameSource,
             metrics: &RenderMetrics,
-        ) -> Result<(), Fault> {
+        ) -> Result<u32, Fault> {
             // SAFETY: the client is live on this thread.
             let padding = unsafe { self.client.GetCurrentPadding() }
                 .map_err(|error| Fault::from_wasapi("IAudioClient::GetCurrentPadding", &error))?;
@@ -689,7 +717,7 @@ mod windows_backend {
             }
             let available = self.buffer_size - padding;
             if available == 0 {
-                return Ok(());
+                return Ok(0);
             }
 
             let frames = available as usize;
@@ -791,7 +819,7 @@ mod windows_backend {
             metrics
                 .frames_rendered
                 .fetch_add(u64::from(available), Ordering::Relaxed);
-            Ok(())
+            Ok(available)
         }
     }
 
@@ -941,22 +969,57 @@ mod windows_backend {
             return;
         }
 
+        let mut last_progress = Instant::now();
         loop {
             if shutdown.load(Ordering::Acquire) {
                 break;
             }
+            let mut stop = false;
             match wait(client.event.0, WAIT_SLICE_MS) {
-                WaitResult::Signaled => {
-                    if let Err(fault) = client.write_frames(source, metrics) {
+                WaitResult::Signaled => match client.write_frames(source, metrics) {
+                    Ok(frames) => {
+                        if frames > 0 {
+                            last_progress = Instant::now();
+                        }
+                        if let Some(clock) = client.clock.as_ref() {
+                            let mut position = 0_u64;
+                            let mut qpc = 0_u64;
+                            let qpc_ptr: Option<*mut u64> = Some(&mut qpc);
+                            // SAFETY: `clock` is a live COM interface on this
+                            // thread and both pointers are valid for the call.
+                            match unsafe { clock.GetDevicePosition(&mut position, qpc_ptr) } {
+                                Ok(()) => source.on_clock_sample(position, qpc),
+                                Err(error) if error.code().0 == HRESULT_DEVICE_INVALIDATED => {
+                                    let fault = Fault::from_wasapi(
+                                        "IAudioClock2::GetDevicePosition",
+                                        &error,
+                                    );
+                                    tracing::warn!(
+                                        hresult = format_args!("0x{:08X}", fault.hresult as u32),
+                                        message = %fault.message,
+                                        "render stream stopped"
+                                    );
+                                    metrics.record_fault(fault.hresult);
+                                    stop = true;
+                                }
+                                Err(_) => {
+                                    // A transient clock-query failure must not
+                                    // stop audio; the controller holds its last
+                                    // ratio and fill feedback keeps working.
+                                }
+                            }
+                        }
+                    }
+                    Err(fault) => {
                         tracing::warn!(
                             hresult = format_args!("0x{:08X}", fault.hresult as u32),
                             message = %fault.message,
                             "render stream stopped"
                         );
                         metrics.record_fault(fault.hresult);
-                        break;
+                        stop = true;
                     }
-                }
+                },
                 WaitResult::Timeout => {}
                 WaitResult::Failed(fault) => {
                     tracing::warn!(
@@ -965,8 +1028,19 @@ mod windows_backend {
                         "render wait failed"
                     );
                     metrics.record_fault(fault.hresult);
-                    break;
+                    stop = true;
                 }
+            }
+            if stop {
+                break;
+            }
+            if last_progress.elapsed() >= STALL_TIMEOUT {
+                tracing::warn!(
+                    timeout_ms = STALL_TIMEOUT.as_millis(),
+                    "render endpoint stalled; stopping this output"
+                );
+                metrics.record_fault(HRESULT_FAIL);
+                break;
             }
         }
 

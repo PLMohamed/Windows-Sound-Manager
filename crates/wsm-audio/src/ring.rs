@@ -172,6 +172,18 @@ impl RingProducer {
         self.inner.capacity_frames
     }
 
+    /// Frames currently buffered between this producer and the consumer,
+    /// clamped to the ring capacity. Reads only atomics.
+    #[must_use]
+    pub fn buffered_frames(&self) -> usize {
+        let write = self.inner.published_write.load(Ordering::Acquire);
+        let read = self.inner.read_seq.load(Ordering::Acquire);
+        let available = write.saturating_sub(read);
+        usize::try_from(available)
+            .unwrap_or(usize::MAX)
+            .min(self.inner.capacity_frames)
+    }
+
     /// Frames skipped by the consumer because this producer overwrote them.
     #[must_use]
     pub fn dropped_frames(&self) -> u64 {
@@ -242,6 +254,20 @@ impl RingConsumer {
     #[must_use]
     pub fn capacity_frames(&self) -> usize {
         self.inner.capacity_frames
+    }
+
+    /// Frames currently buffered between the producer and this consumer,
+    /// clamped to the ring capacity.
+    ///
+    /// Useful for ring-fill drift feedback on the render path: it only reads
+    /// two atomics and never blocks.
+    #[must_use]
+    pub fn buffered_frames(&self) -> usize {
+        let write = self.inner.published_write.load(Ordering::Acquire);
+        let available = write.saturating_sub(self.read_seq);
+        usize::try_from(available)
+            .unwrap_or(usize::MAX)
+            .min(self.inner.capacity_frames)
     }
 
     /// Frames skipped because the producer overwrote them.
