@@ -5,6 +5,11 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+default = ["fallback-resampler"]
+# In-process streaming resampler used when WASAPI autoconversion is rejected.
+fallback-resampler = []
+
 [dependencies]
 wsm-core.workspace = true
 thiserror.workspace = true

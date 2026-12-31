@@ -262,6 +262,8 @@ mod windows_backend {
         ChannelLayout, INTERNAL_CHANNELS, INTERNAL_LAYOUT, INTERNAL_SAMPLE_RATE, PcmFormat,
         encode_interleaved, map_channels,
     };
+    #[cfg(feature = "fallback-resampler")]
+    use crate::resample::Resampler;
 
     /// How long the render thread waits for the endpoint event before checking
     /// for shutdown. Bounds how long `stop` can take to notice the request.
@@ -460,6 +462,13 @@ mod windows_backend {
         encoding: OutputEncoding,
         internal: Vec<f32>,
         mapped: Vec<f32>,
+        /// Endpoint-rate stereo frames produced by the fallback resampler.
+        #[cfg(feature = "fallback-resampler")]
+        resampled: Vec<f32>,
+        /// Fallback converter used when the endpoint mix rate differs from the
+        /// internal rate. `None` when WASAPI autoconverts or the rates match.
+        #[cfg(feature = "fallback-resampler")]
+        resampler: Option<Resampler>,
     }
 
     impl RenderClient {
@@ -507,6 +516,13 @@ mod windows_backend {
                     return Err(AudioError::FormatNegotiation(format!(
                         "cannot map stereo to endpoint layout with {} channels",
                         mix.channels
+                    )));
+                }
+                #[cfg(not(feature = "fallback-resampler"))]
+                if mix.sample_rate != INTERNAL_SAMPLE_RATE {
+                    return Err(AudioError::FormatNegotiation(format!(
+                        "endpoint mix rate {} needs the fallback-resampler feature",
+                        mix.sample_rate
                     )));
                 }
 
@@ -563,14 +579,64 @@ mod windows_backend {
                 }
             };
 
+            // The mix-format fallback converts rates in-process when the
+            // endpoint mix rate differs from the internal rate. Size the
+            // internal buffer for the internal-rate frames needed to produce
+            // one endpoint buffer plus resampler slack.
+            #[cfg(feature = "fallback-resampler")]
+            let (resampler, internal_frames, resampled_len) = {
+                if matches!(encoding, OutputEncoding::Mix { .. })
+                    && mix.sample_rate != INTERNAL_SAMPLE_RATE
+                {
+                    let capacity = frames.saturating_mul(4).max(1_024);
+                    let resampler = Resampler::with_capacity(
+                        INTERNAL_SAMPLE_RATE,
+                        mix.sample_rate,
+                        INTERNAL_CHANNELS,
+                        capacity,
+                    )
+                    .map_err(|error| {
+                        AudioError::FormatNegotiation(format!(
+                            "cannot create fallback resampler: {error}"
+                        ))
+                    })?;
+                    let needed = (u128::from(INTERNAL_SAMPLE_RATE) * frames as u128)
+                        .div_ceil(u128::from(mix.sample_rate));
+                    let internal_frames = usize::try_from(needed)
+                        .unwrap_or(usize::MAX)
+                        .saturating_add(6);
+                    (
+                        Some(resampler),
+                        internal_frames,
+                        frames * usize::from(INTERNAL_CHANNELS),
+                    )
+                } else {
+                    (None, frames, 0)
+                }
+            };
+            #[cfg(not(feature = "fallback-resampler"))]
+            let internal_frames = frames;
+
+            tracing::debug!(
+                device = %options.device,
+                endpoint_rate = mix.sample_rate,
+                internal_rate = INTERNAL_SAMPLE_RATE,
+                resampled = internal_frames != frames,
+                "render client buffers allocated"
+            );
+
             Ok(Self {
                 client,
                 render,
                 event,
                 buffer_size,
                 encoding,
-                internal: vec![0.0; frames * usize::from(INTERNAL_CHANNELS)],
+                internal: vec![0.0; internal_frames * usize::from(INTERNAL_CHANNELS)],
                 mapped: vec![0.0; mapped_len],
+                #[cfg(feature = "fallback-resampler")]
+                resampled: vec![0.0; resampled_len],
+                #[cfg(feature = "fallback-resampler")]
+                resampler,
             })
         }
 
@@ -627,14 +693,26 @@ mod windows_backend {
             }
 
             let frames = available as usize;
-            let samples = frames * usize::from(INTERNAL_CHANNELS);
+            #[cfg(feature = "fallback-resampler")]
+            let internal_frames = self.resampler.as_ref().map_or(frames, |resampler| {
+                resampler.input_frames_to_produce(frames)
+            });
+            #[cfg(not(feature = "fallback-resampler"))]
+            let internal_frames = frames;
+            let samples = internal_frames * usize::from(INTERNAL_CHANNELS);
             self.internal[..samples].fill(0.0);
-            let written = source.fill(&mut self.internal[..samples]).min(frames);
-            if written < frames {
+            let written = if internal_frames == 0 {
+                0
+            } else {
+                source
+                    .fill(&mut self.internal[..samples])
+                    .min(internal_frames)
+            };
+            if written < internal_frames {
                 metrics.underruns.fetch_add(1, Ordering::Relaxed);
                 metrics
                     .silent_frames
-                    .fetch_add((frames - written) as u64, Ordering::Relaxed);
+                    .fetch_add((internal_frames - written) as u64, Ordering::Relaxed);
             }
 
             // SAFETY: the render client is live and the client is initialized.
@@ -664,16 +742,31 @@ mod windows_backend {
                     layout,
                     channels,
                 } => {
+                    let stereo_samples = frames * usize::from(INTERNAL_CHANNELS);
+                    #[cfg(feature = "fallback-resampler")]
+                    let stereo: &[f32] = match self.resampler.as_mut() {
+                        Some(resampler) => {
+                            let produced = resampler.process(
+                                &self.internal[..samples],
+                                &mut self.resampled[..stereo_samples],
+                            );
+                            if produced < frames {
+                                self.resampled
+                                    [produced * usize::from(INTERNAL_CHANNELS)..stereo_samples]
+                                    .fill(0.0);
+                            }
+                            &self.resampled[..stereo_samples]
+                        }
+                        None => &self.internal[..stereo_samples],
+                    };
+                    #[cfg(not(feature = "fallback-resampler"))]
+                    let stereo: &[f32] = &self.internal[..stereo_samples];
+
                     let input: &[f32] = if layout == INTERNAL_LAYOUT {
-                        &self.internal[..samples]
+                        stereo
                     } else {
                         let mapped = &mut self.mapped[..frames * usize::from(channels)];
-                        let mapped_frames = map_channels(
-                            &self.internal[..samples],
-                            INTERNAL_LAYOUT,
-                            mapped,
-                            layout,
-                        );
+                        let mapped_frames = map_channels(stereo, INTERNAL_LAYOUT, mapped, layout);
                         if mapped_frames != frames {
                             return Err(Fault::new(
                                 HRESULT_FAIL,

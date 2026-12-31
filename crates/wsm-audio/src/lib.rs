@@ -10,6 +10,8 @@ pub mod error;
 pub mod format;
 pub mod mixer;
 pub mod render;
+#[cfg(feature = "fallback-resampler")]
+pub mod resample;
 pub mod ring;
 pub mod thread;
 
@@ -28,6 +30,8 @@ pub use format::{
     pcm_format_for_device, samples_for_frames,
 };
 pub use render::{FrameSource, RenderOptions, RenderStats, RenderStream};
+#[cfg(feature = "fallback-resampler")]
+pub use resample::{ResampleStats, Resampler};
 pub use ring::{
     AudioRing, ChannelReceiver, ChannelSender, RingConsumer, RingProducer, bounded_channel,
 };
