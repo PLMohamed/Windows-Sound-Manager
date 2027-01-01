@@ -17,5 +17,5 @@ pub use device::{
 };
 pub use error::CoreError;
 pub use ids::{ApplicationId, DeviceId, ProfileId, RouteId, SessionId, SourceId, fnv1a64};
-pub use routing::{Route, RoutingGraph};
+pub use routing::{Route, RouteLifecycle, RoutingGraph};
 pub use volume::{MuteState, Volume};

@@ -19,6 +19,7 @@ use wsm_core::{
 pub enum PreviewView {
     Devices,
     Applications,
+    Routing,
 }
 
 impl PreviewView {
@@ -35,6 +36,7 @@ impl PreviewView {
             }
             return Some(match args.next().as_deref() {
                 Some("applications" | "apps") => Self::Applications,
+                Some("routing" | "routes") => Self::Routing,
                 _ => Self::Devices,
             });
         }
@@ -238,6 +240,10 @@ mod tests {
         assert_eq!(
             PreviewView::from_args(vec!["--preview".to_owned(), "apps".to_owned()]),
             Some(PreviewView::Applications)
+        );
+        assert_eq!(
+            PreviewView::from_args(vec!["--preview".to_owned(), "routing".to_owned()]),
+            Some(PreviewView::Routing)
         );
         assert_eq!(
             PreviewView::from_args(vec!["--preview".to_owned(), "unknown".to_owned()]),

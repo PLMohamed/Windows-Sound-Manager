@@ -5,17 +5,22 @@
 //! through it. No COM object or blocking platform call ever reaches the UI
 //! thread.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{Context, RenderImage};
+use wsm_audio::{AudioEngine, NullEngine};
 use wsm_core::{
-    ApplicationId, AudioApplication, AudioDevice, AudioSession, DeviceDirection, DeviceId, Volume,
+    ApplicationId, AudioApplication, AudioDevice, AudioSession, DeviceDirection, DeviceId, RouteId,
+    RouteLifecycle, RoutingGraph, Volume,
 };
 use wsm_platform::{AppIcon, PlatformEvent, PlatformWorker};
+use wsm_store::{HandoffStore, RecordedSessionMute, RoutingStore};
 
 use crate::applications::{ApplicationLevels, ApplicationRow, summarize};
+use crate::handoff::{HandoffAction, HandoffBook};
+use crate::routing::{RouteReconciler, dispatch_plan};
 
 /// How often the controller drains platform events on the UI thread.
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -74,6 +79,18 @@ pub struct DeviceController {
     pending_volumes: HashMap<ApplicationId, PendingVolumeWrite>,
     last_error: Option<String>,
     volume_edit: Option<VolumeEdit>,
+    /// Audio engine control boundary and the reconciler that owns generations.
+    engine: Box<dyn AudioEngine>,
+    reconciler: RouteReconciler,
+    routing_graph: RoutingGraph,
+    routing_store: RoutingStore,
+    routing_store_warning: Option<String>,
+    routing_error: Option<String>,
+    routing_dirty: bool,
+    handoff_store: HandoffStore,
+    handoff: HandoffBook,
+    handoff_warning: Option<String>,
+    handoff_recovered: bool,
     /// True when the controller serves deterministic screenshot fixtures
     /// instead of the platform worker.
     preview: bool,
@@ -81,6 +98,17 @@ pub struct DeviceController {
 
 impl DeviceController {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let routing_store = RoutingStore::default_location();
+        let loaded_routing = routing_store.load_or_default();
+        let handoff_store = HandoffStore::default_location();
+        let loaded_handoffs = handoff_store.load_or_default();
+
+        let mut engine: Box<dyn AudioEngine> = Box::new(NullEngine::default());
+        let mut routing_store_warning = loaded_routing.warning;
+        if let Err(error) = engine.start() {
+            routing_store_warning = Some(format!("Audio engine could not start: {error}"));
+        }
+
         let mut controller = Self {
             worker: None,
             devices: Vec::new(),
@@ -95,6 +123,17 @@ impl DeviceController {
             pending_volumes: HashMap::new(),
             last_error: None,
             volume_edit: None,
+            engine,
+            reconciler: RouteReconciler::new(),
+            routing_graph: loaded_routing.graph,
+            routing_store,
+            routing_store_warning,
+            routing_error: None,
+            routing_dirty: false,
+            handoff_store,
+            handoff: HandoffBook::from_records(loaded_handoffs.sessions),
+            handoff_warning: loaded_handoffs.warning,
+            handoff_recovered: false,
             preview: false,
         };
 
@@ -106,7 +145,22 @@ impl DeviceController {
     /// Builds a controller backed by fixed preview fixtures for UI screenshots.
     pub fn new_preview(_cx: &mut Context<Self>) -> Self {
         let fixtures = crate::preview::fixtures();
-        Self {
+        let mut engine: Box<dyn AudioEngine> = Box::new(NullEngine::default());
+        let _ = engine.start();
+        let mut graph = RoutingGraph::new();
+        if let Some(spotify) = fixtures.applications.first()
+            && fixtures.devices.len() >= 3
+        {
+            let _ = graph.add(spotify.id, fixtures.devices[0].id);
+            let _ = graph.add(spotify.id, fixtures.devices[1].id);
+        }
+        if let Some(chrome) = fixtures.applications.get(1)
+            && fixtures.devices.len() >= 2
+        {
+            let _ = graph.add(chrome.id, fixtures.devices[1].id);
+        }
+
+        let mut controller = Self {
             worker: None,
             devices: fixtures.devices,
             sessions: fixtures.sessions,
@@ -120,8 +174,23 @@ impl DeviceController {
             pending_volumes: HashMap::new(),
             last_error: None,
             volume_edit: None,
+            engine,
+            reconciler: RouteReconciler::new(),
+            routing_graph: graph,
+            routing_store: RoutingStore::new(std::env::temp_dir().join("wsm-preview-routes.toml")),
+            routing_store_warning: None,
+            routing_error: None,
+            routing_dirty: false,
+            handoff_store: HandoffStore::new(
+                std::env::temp_dir().join("wsm-preview-handoffs.toml"),
+            ),
+            handoff: HandoffBook::default(),
+            handoff_warning: None,
+            handoff_recovered: true,
             preview: true,
-        }
+        };
+        controller.reconcile_routing();
+        controller
     }
 
     #[must_use]
@@ -366,9 +435,103 @@ impl DeviceController {
         cx.notify();
     }
 
-    /// Enables or disables session tracking while the applications view is
-    /// visible. The platform worker only polls or listens for sessions while
-    /// tracking is on.
+    /// Configured routes and their engine-confirmed lifecycle state.
+    #[must_use]
+    pub fn routing_graph(&self) -> &RoutingGraph {
+        &self.routing_graph
+    }
+
+    /// Non-fatal warning about the persisted routes file, if any.
+    #[must_use]
+    pub fn routing_store_warning(&self) -> Option<&str> {
+        self.routing_store_warning.as_deref()
+    }
+
+    /// Last routing edit rejected before reaching the engine.
+    #[must_use]
+    pub fn routing_error(&self) -> Option<&str> {
+        self.routing_error.as_deref()
+    }
+
+    /// Non-fatal warning about session handoff persistence or muting.
+    #[must_use]
+    pub fn handoff_warning(&self) -> Option<&str> {
+        self.handoff_warning.as_deref()
+    }
+
+    /// Routes one application to one output device and applies the change.
+    pub fn add_route(
+        &mut self,
+        application: ApplicationId,
+        output: DeviceId,
+        cx: &mut Context<Self>,
+    ) {
+        match self.routing_graph.add(application, output) {
+            Ok(_) => {
+                self.routing_error = None;
+                self.after_graph_changed(cx);
+            }
+            Err(error) => {
+                self.routing_error = Some(format_routing_error(&error));
+                cx.notify();
+            }
+        }
+    }
+
+    /// Removes a configured route and releases its engine resources.
+    pub fn remove_route(&mut self, route: RouteId, cx: &mut Context<Self>) {
+        match self.routing_graph.remove(route) {
+            Ok(_) => {
+                self.routing_error = None;
+                self.after_graph_changed(cx);
+            }
+            Err(error) => {
+                self.routing_error = Some(format_routing_error(&error));
+                cx.notify();
+            }
+        }
+    }
+
+    /// Retries a failed or unavailable route by returning it to `Pending`.
+    pub fn retry_route(&mut self, route: RouteId, cx: &mut Context<Self>) {
+        if let Err(error) = self
+            .routing_graph
+            .set_lifecycle(route, RouteLifecycle::Pending)
+        {
+            self.routing_error = Some(format_routing_error(&error));
+            cx.notify();
+            return;
+        }
+        self.routing_error = None;
+        self.after_graph_changed(cx);
+    }
+
+    /// Toggles the per-route fallback that keeps the original session audible.
+    pub fn set_route_keep_original(&mut self, route: RouteId, keep: bool, cx: &mut Context<Self>) {
+        if let Err(error) = self.routing_graph.set_keep_original_output(route, keep) {
+            self.routing_error = Some(format_routing_error(&error));
+            cx.notify();
+            return;
+        }
+        self.routing_error = None;
+        self.after_graph_changed(cx);
+    }
+
+    /// Repairs a route whose destination endpoint identity changed by pointing
+    /// it at a currently connected output device.
+    pub fn repair_route(&mut self, route: RouteId, output: DeviceId, cx: &mut Context<Self>) {
+        if let Err(error) = self.routing_graph.set_output(route, output) {
+            self.routing_error = Some(format_routing_error(&error));
+            cx.notify();
+            return;
+        }
+        self.routing_error = None;
+        self.after_graph_changed(cx);
+    }
+
+    /// Enables or disables session tracking while the applications or routing
+    /// view is visible. The platform worker only polls or listens for sessions
+    /// while tracking is on.
     pub fn set_session_tracking(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if self.track_sessions == enabled {
             return;
@@ -455,6 +618,180 @@ impl DeviceController {
         if !self.search.is_empty() {
             self.search.clear();
             cx.notify();
+        }
+    }
+
+    fn after_graph_changed(&mut self, cx: &mut Context<Self>) {
+        self.routing_dirty = true;
+        self.reconcile_routing();
+        self.persist_routing_if_settled();
+        cx.notify();
+    }
+
+    /// True while an enabled route has not reached a stable state. Persistence
+    /// waits for engine confirmations so a route that was never applied is not
+    /// restored on the next start.
+    fn has_unsettled_routes(&self) -> bool {
+        self.routing_graph.routes().iter().any(|route| {
+            route.enabled
+                && self
+                    .routing_graph
+                    .lifecycle(route.id)
+                    .is_some_and(|lifecycle| {
+                        matches!(
+                            lifecycle,
+                            RouteLifecycle::Pending | RouteLifecycle::Error(_)
+                        )
+                    })
+        })
+    }
+
+    fn persist_routing_if_settled(&mut self) {
+        if !self.routing_dirty || self.has_unsettled_routes() {
+            return;
+        }
+        self.routing_dirty = false;
+        if self.preview {
+            return;
+        }
+        if let Err(error) = self.routing_store.save(&self.routing_graph) {
+            self.routing_dirty = true;
+            self.routing_store_warning =
+                Some(format!("Routes could not be saved to disk: {error}"));
+        }
+    }
+
+    fn persist_handoffs(&mut self) {
+        if self.preview {
+            return;
+        }
+        if let Err(error) = self.handoff_store.save(self.handoff.records()) {
+            self.handoff_warning = Some(format!(
+                "Original session state could not be saved: {error}"
+            ));
+        }
+    }
+
+    /// Applications whose original sessions should be muted right now.
+    fn desired_handoff_apps(&self) -> BTreeSet<ApplicationId> {
+        self.routing_graph
+            .routes()
+            .iter()
+            .filter(|route| {
+                route.enabled
+                    && !route.keep_original_output
+                    && self
+                        .routing_graph
+                        .lifecycle(route.id)
+                        .is_some_and(RouteLifecycle::is_routable)
+            })
+            .map(|route| route.application)
+            .collect()
+    }
+
+    /// Runs one bounded convergence loop of planning, sending, and applying
+    /// engine confirmations. Returns true when any observable state changed.
+    fn reconcile_routing(&mut self) -> bool {
+        let mut render_needed = false;
+
+        // A route that needs retargeting or a new process is released in one
+        // pass and re-added in the next, so allow a few passes for engine
+        // confirmations to settle.
+        for _ in 0..8 {
+            let commands =
+                self.reconciler
+                    .plan(&mut self.routing_graph, &self.applications, &self.devices);
+            if !commands.is_empty() {
+                dispatch_plan(
+                    self.engine.as_mut(),
+                    &mut self.reconciler,
+                    &mut self.routing_graph,
+                    &commands,
+                );
+                render_needed = true;
+            }
+
+            let events = self.engine.drain_events();
+            if events.is_empty() && commands.is_empty() {
+                break;
+            }
+            let mut changed = false;
+            for event in &events {
+                changed |= self.reconciler.handle_event(event, &mut self.routing_graph);
+            }
+            render_needed |= changed;
+            if events.is_empty() {
+                break;
+            }
+        }
+
+        render_needed |= self.reconcile_handoff();
+        render_needed
+    }
+
+    /// Mutes or restores original application sessions to match the active
+    /// routes. Returns true when records or warnings changed.
+    fn reconcile_handoff(&mut self) -> bool {
+        if self.preview || self.worker.is_none() {
+            return false;
+        }
+        let desired = self.desired_handoff_apps();
+        let existing: BTreeSet<ApplicationId> =
+            self.applications.iter().map(|app| app.id).collect();
+        let (actions, records_changed) = self.handoff.plan(&desired, &existing, &self.sessions);
+        let mut changed = records_changed;
+        changed |= self.run_handoff_actions(actions);
+        if records_changed {
+            self.persist_handoffs();
+        }
+        changed
+    }
+
+    fn run_handoff_actions(&mut self, actions: Vec<HandoffAction>) -> bool {
+        let mut changed = false;
+        for action in actions {
+            match action {
+                HandoffAction::MuteApplication(application) => {
+                    let Some(worker) = &self.worker else {
+                        self.handoff.cancel_mute_request(application);
+                        continue;
+                    };
+                    if let Err(error) = worker.mute_application_for_handoff(application) {
+                        self.handoff.cancel_mute_request(application);
+                        self.handoff_warning = Some(format!(
+                            "Could not mute the original application audio: {error}"
+                        ));
+                        changed = true;
+                    }
+                }
+                HandoffAction::RestoreSession { session, muted } => {
+                    let Some(worker) = &self.worker else {
+                        continue;
+                    };
+                    if let Err(error) = worker.set_session_muted(session, muted) {
+                        self.handoff_warning = Some(format!(
+                            "Could not restore the original application audio: {error}"
+                        ));
+                        changed = true;
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    fn recover_handoffs(&mut self) {
+        if self.handoff_recovered {
+            return;
+        }
+        self.handoff_recovered = true;
+        if self.preview || self.worker.is_none() {
+            return;
+        }
+        let (actions, changed) = self.handoff.recover_on_startup(&self.sessions);
+        let _ = self.run_handoff_actions(actions);
+        if changed {
+            self.persist_handoffs();
         }
     }
 
@@ -594,15 +931,11 @@ impl DeviceController {
     }
 
     fn drain_events(&mut self) -> bool {
-        let Some(worker) = &self.worker else {
-            return false;
-        };
-
-        let events = worker.drain_events();
-        if events.is_empty() {
-            return false;
-        }
-
+        let events = self
+            .worker
+            .as_ref()
+            .map(PlatformWorker::drain_events)
+            .unwrap_or_default();
         let mut render_needed = false;
 
         for event in events {
@@ -639,6 +972,7 @@ impl DeviceController {
                     self.sessions = snapshot.sessions;
                     self.applications = snapshot.applications;
                     self.sessions_loading = false;
+                    self.recover_handoffs();
 
                     let confirmed: Vec<ApplicationId> = self
                         .pending_volumes
@@ -662,6 +996,39 @@ impl DeviceController {
                         }
                     }
                 }
+                PlatformEvent::HandoffMuted {
+                    application,
+                    records: recorded,
+                } => {
+                    let records = recorded
+                        .into_iter()
+                        .map(|record| RecordedSessionMute {
+                            application,
+                            session: record.session,
+                            muted: record.muted,
+                        })
+                        .collect();
+                    let still_desired = self.desired_handoff_apps().contains(&application);
+                    let (actions, changed) =
+                        self.handoff
+                            .on_mute_result(application, records, still_desired);
+                    let _ = self.run_handoff_actions(actions);
+                    if changed {
+                        self.persist_handoffs();
+                    }
+                    render_needed = true;
+                }
+                PlatformEvent::HandoffMuteFailed {
+                    application,
+                    message,
+                } => {
+                    self.handoff.on_mute_failed(application);
+                    self.handoff_warning = Some(format!(
+                        "Could not mute the original audio for an application: {message}. \
+                         If you hear it twice, enable Keep original output or check the route."
+                    ));
+                    render_needed = true;
+                }
                 PlatformEvent::PlatformError { operation, message } => {
                     self.report_error(operation, &message);
                     render_needed = true;
@@ -669,6 +1036,8 @@ impl DeviceController {
             }
         }
 
+        render_needed |= self.reconcile_routing();
+        self.persist_routing_if_settled();
         render_needed
     }
 
@@ -700,6 +1069,18 @@ impl DeviceController {
         }
         self.last_error = Some(detail);
         self.loading = false;
+    }
+}
+
+fn format_routing_error(error: &wsm_core::CoreError) -> String {
+    match error {
+        wsm_core::CoreError::DuplicateRoute { .. } => {
+            "That application is already routed to this device.".to_owned()
+        }
+        wsm_core::CoreError::RouteNotFound(_) => {
+            "That route no longer exists. Refresh the route list.".to_owned()
+        }
+        other => other.to_string(),
     }
 }
 

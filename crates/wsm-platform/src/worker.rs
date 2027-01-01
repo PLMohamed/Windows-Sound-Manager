@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use wsm_core::{ApplicationId, AudioDevice, DeviceId, Volume};
+use wsm_core::{ApplicationId, AudioDevice, DeviceId, SessionId, Volume};
 
 use crate::PlatformError;
 use crate::com::ComApartment;
@@ -48,6 +48,15 @@ pub enum PlatformCommand {
     },
     SetApplicationMuted {
         application: ApplicationId,
+        muted: bool,
+    },
+    /// Mutes every live, non-system session of `application` and reports the
+    /// original mute states so the controller can restore them later.
+    MuteApplicationForHandoff {
+        application: ApplicationId,
+    },
+    SetSessionMuted {
+        session: SessionId,
         muted: bool,
     },
     SetDefaultDevice {
@@ -146,6 +155,22 @@ impl PlatformWorker {
         muted: bool,
     ) -> Result<(), PlatformError> {
         self.send(PlatformCommand::SetApplicationMuted { application, muted })
+    }
+
+    /// Mutes every live session of an application for routing handoff.
+    ///
+    /// The original per-session mute states arrive as
+    /// [`PlatformEvent::HandoffMuted`] or [`PlatformEvent::HandoffMuteFailed`].
+    pub fn mute_application_for_handoff(
+        &self,
+        application: ApplicationId,
+    ) -> Result<(), PlatformError> {
+        self.send(PlatformCommand::MuteApplicationForHandoff { application })
+    }
+
+    /// Restores one recorded session's mute state.
+    pub fn set_session_muted(&self, session: SessionId, muted: bool) -> Result<(), PlatformError> {
+        self.send(PlatformCommand::SetSessionMuted { session, muted })
     }
 
     /// Switches the Windows default playback endpoint.
@@ -325,6 +350,32 @@ impl Worker {
                     Ok(()) => self.publish_sessions(true),
                     Err(PlatformError::ApplicationNotFound(_)) => self.publish_sessions(true),
                     Err(error) => emit_error(&self.events, "setting application mute", &error),
+                }
+            }
+            PlatformCommand::MuteApplicationForHandoff { application } => {
+                match self.sessions.mute_application_for_handoff(application) {
+                    Ok(records) => {
+                        let _ = self.events.send(PlatformEvent::HandoffMuted {
+                            application,
+                            records,
+                        });
+                        self.publish_sessions(true);
+                    }
+                    Err(error) => {
+                        let _ = self.events.send(PlatformEvent::HandoffMuteFailed {
+                            application,
+                            message: error.to_string(),
+                        });
+                        self.publish_sessions(true);
+                    }
+                }
+            }
+            PlatformCommand::SetSessionMuted { session, muted } => {
+                match self.sessions.set_session_muted(session, muted) {
+                    Ok(()) => self.publish_sessions(true),
+                    // The session ended while recorded; restoring it is moot.
+                    Err(PlatformError::SessionNotFound(_)) => self.publish_sessions(true),
+                    Err(error) => emit_error(&self.events, "restoring session mute", &error),
                 }
             }
             PlatformCommand::SetDefaultDevice { device } => {

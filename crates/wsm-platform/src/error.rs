@@ -1,6 +1,6 @@
 //! Platform adapter errors.
 
-use wsm_core::{ApplicationId, DeviceId};
+use wsm_core::{ApplicationId, DeviceId, SessionId};
 
 #[derive(Debug, thiserror::Error)]
 pub enum PlatformError {
@@ -15,6 +15,9 @@ pub enum PlatformError {
 
     #[error("application not found: {0}")]
     ApplicationNotFound(ApplicationId),
+
+    #[error("audio session not found: {0}")]
+    SessionNotFound(SessionId),
 
     #[error("the platform worker is not running")]
     WorkerUnavailable,

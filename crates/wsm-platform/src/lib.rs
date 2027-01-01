@@ -22,6 +22,7 @@ pub use devices::{DeviceControl, DeviceProvider, EndpointLevel, stable_device_id
 pub use error::PlatformError;
 pub use notifications::{PlatformEvent, PlatformEventSink};
 pub use sessions::{
-    AppIcon, ApplicationIcon, SessionSnapshot, stable_application_id, stable_session_id,
+    AppIcon, ApplicationIcon, SessionMuteRecord, SessionSnapshot, stable_application_id,
+    stable_session_id,
 };
 pub use worker::{PlatformCommand, PlatformWorker};

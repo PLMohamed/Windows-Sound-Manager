@@ -1,6 +1,7 @@
 //! Domain errors.
 
-use crate::ids::{ApplicationId, DeviceId};
+use crate::ids::{ApplicationId, DeviceId, RouteId};
+use crate::routing::RouteLifecycle;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -23,5 +24,15 @@ pub enum CoreError {
     },
 
     #[error("route not found: {0}")]
-    RouteNotFound(crate::ids::RouteId),
+    RouteNotFound(RouteId),
+
+    #[error("route {route} cannot transition from {from} to {to}")]
+    InvalidRouteTransition {
+        route: RouteId,
+        from: RouteLifecycle,
+        to: RouteLifecycle,
+    },
+
+    #[error("invalid routing graph: {0}")]
+    InvalidRoutingGraph(String),
 }

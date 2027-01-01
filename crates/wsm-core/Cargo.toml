@@ -9,5 +9,9 @@ publish.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+# Used only to assert the serialized routing graph round-trips in domain tests.
+serde_json = "1.0"
+
 [lints]
 workspace = true

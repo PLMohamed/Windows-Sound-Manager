@@ -3,7 +3,9 @@
 mod app;
 mod applications;
 mod controller;
+mod handoff;
 mod preview;
+mod routing;
 mod theme;
 mod ui;
 mod views;

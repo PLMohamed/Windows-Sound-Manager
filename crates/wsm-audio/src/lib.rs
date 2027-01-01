@@ -27,7 +27,9 @@ pub use drift::{
     DriftConfig, DriftController, DriftEstimator, DriftSample, QPC_100NS_PER_SECOND, SlipCorrector,
     SlipKind, SlipResult,
 };
-pub use engine::{AudioEngine, EngineCommand, EngineConfig, EngineEvent, EngineState, NullEngine};
+pub use engine::{
+    AudioEngine, EngineCommand, EngineConfig, EngineEvent, EngineState, NullEngine, RouteFailure,
+};
 pub use error::AudioError;
 pub use format::{
     ChannelLayout, INTERNAL_CHANNELS, INTERNAL_FORMAT, INTERNAL_LAYOUT, INTERNAL_SAMPLE_RATE,

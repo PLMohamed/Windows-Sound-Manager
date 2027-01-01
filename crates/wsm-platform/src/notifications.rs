@@ -4,9 +4,9 @@
 //! lightweight wake-up message and leave the platform worker to re-enumerate
 //! and publish a consistent snapshot.
 
-use wsm_core::{AudioDevice, DeviceId, MuteState, Volume};
+use wsm_core::{ApplicationId, AudioDevice, DeviceId, MuteState, Volume};
 
-use crate::sessions::{ApplicationIcon, SessionSnapshot};
+use crate::sessions::{ApplicationIcon, SessionMuteRecord, SessionSnapshot};
 
 /// Events emitted by the platform adapters after COM callbacks are translated
 /// into owned domain values.
@@ -24,6 +24,19 @@ pub enum PlatformEvent {
         device: DeviceId,
         volume: Volume,
         muted: MuteState,
+    },
+    /// The original sessions of `application` were muted for routing handoff;
+    /// `records` carries the mute state each session had before the write.
+    HandoffMuted {
+        application: ApplicationId,
+        records: Vec<SessionMuteRecord>,
+    },
+    /// The original sessions could not be muted. The route can still run, but
+    /// the user may hear the application twice until they enable the
+    /// "keep original output" fallback.
+    HandoffMuteFailed {
+        application: ApplicationId,
+        message: String,
     },
     /// A platform operation failed. The UI shows this without tearing down the
     /// rest of the device list.

@@ -42,6 +42,13 @@ pub(crate) struct SessionEnumeration {
     pub icons: Vec<ApplicationIcon>,
 }
 
+/// Original mute state of one session muted for routing handoff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionMuteRecord {
+    pub session: SessionId,
+    pub muted: bool,
+}
+
 /// Derives the stable session ID from the WASAPI instance identifier.
 ///
 /// The instance identifier changes whenever a stream is recreated, which is
@@ -121,6 +128,7 @@ pub(crate) use unsupported_sessions::UnsupportedSessions as SessionsBackend;
 
 #[cfg(windows)]
 mod windows_sessions {
+    use super::SessionMuteRecord;
     use std::collections::{HashMap, HashSet};
     use std::ffi::c_void;
     use std::mem::size_of;
@@ -516,6 +524,113 @@ mod windows_sessions {
             })
         }
 
+        /// Mutes every live, non-system session of `application` and returns
+        /// the mute state each session had before the write, so the controller
+        /// can restore it exactly.
+        ///
+        /// If a write fails, sessions already changed during this call are
+        /// restored before the error is returned.
+        pub(crate) fn mute_application_for_handoff(
+            &mut self,
+            application: ApplicationId,
+        ) -> Result<Vec<SessionMuteRecord>, PlatformError> {
+            let targets: Vec<SessionId> = self
+                .session_owners
+                .iter()
+                .filter(|(_, owner)| **owner == application)
+                .map(|(session_id, _)| *session_id)
+                .collect();
+            if targets.is_empty() {
+                return Err(PlatformError::ApplicationNotFound(application));
+            }
+
+            let mut records = Vec::new();
+            let mut changed = Vec::new();
+            let mut any_owned = false;
+
+            for session_id in targets {
+                let Some(registration) = self.registered.get(&session_id) else {
+                    continue;
+                };
+                // SAFETY: the control object is live on the worker thread.
+                if unsafe { registration.control.IsSystemSoundsSession() }.0 == 0 {
+                    // System sounds are never muted by routing.
+                    continue;
+                }
+                any_owned = true;
+                let Ok(simple) = registration.control.cast::<ISimpleAudioVolume>() else {
+                    continue;
+                };
+                // SAFETY: the interface came from a session control on this
+                // thread and the event context may be null.
+                let original = match unsafe { simple.GetMute() } {
+                    Ok(value) => value.as_bool(),
+                    Err(error) => {
+                        restore_sessions(self, &changed);
+                        return Err(PlatformError::from_windows(
+                            "ISimpleAudioVolume::GetMute",
+                            error,
+                        ));
+                    }
+                };
+
+                if original {
+                    records.push(SessionMuteRecord {
+                        session: session_id,
+                        muted: true,
+                    });
+                    continue;
+                }
+
+                // SAFETY: as above; a null event context is valid.
+                match unsafe { simple.SetMute(true, ptr::null()) } {
+                    Ok(()) => {
+                        records.push(SessionMuteRecord {
+                            session: session_id,
+                            muted: false,
+                        });
+                        changed.push(session_id);
+                    }
+                    Err(error) => {
+                        restore_sessions(self, &changed);
+                        return Err(PlatformError::from_windows(
+                            "ISimpleAudioVolume::SetMute",
+                            error,
+                        ));
+                    }
+                }
+            }
+
+            if !any_owned {
+                return Err(PlatformError::ApplicationNotFound(application));
+            }
+            Ok(records)
+        }
+
+        /// Sets the mute state of one session, used to restore a handoff.
+        pub(crate) fn set_session_muted(
+            &mut self,
+            session: SessionId,
+            muted: bool,
+        ) -> Result<(), PlatformError> {
+            let Some(registration) = self.registered.get(&session) else {
+                return Err(PlatformError::SessionNotFound(session));
+            };
+            let simple = registration
+                .control
+                .cast::<ISimpleAudioVolume>()
+                .map_err(|error| {
+                    PlatformError::from_windows(
+                        "IAudioSessionControl2::cast(ISimpleAudioVolume)",
+                        error,
+                    )
+                })?;
+            // SAFETY: the interface came from a session control on this
+            // thread and the event context may be null.
+            unsafe { simple.SetMute(muted, ptr::null()) }
+                .map_err(|error| PlatformError::from_windows("ISimpleAudioVolume::SetMute", error))
+        }
+
         /// Runs `write` on each live session of one application. Sessions that
         /// expired since the last snapshot are skipped; the caller refreshes
         /// right after so the UI sees the real state.
@@ -556,6 +671,18 @@ mod windows_sessions {
                 Err(last_error.unwrap_or(PlatformError::ApplicationNotFound(application)))
             } else {
                 Ok(())
+            }
+        }
+    }
+
+    fn restore_sessions(sessions: &mut WindowsSessions, changed: &[SessionId]) {
+        for session_id in changed {
+            if let Some(registration) = sessions.registered.get(session_id)
+                && let Ok(simple) = registration.control.cast::<ISimpleAudioVolume>()
+            {
+                // SAFETY: restoring the state read before this handoff write;
+                // the interface and worker thread are the same as above.
+                let _ = unsafe { simple.SetMute(false, ptr::null()) };
             }
         }
     }
@@ -1132,8 +1259,8 @@ mod windows_sessions {
 mod unsupported_sessions {
     use std::sync::mpsc::Sender;
 
-    use super::SessionEnumeration;
-    use wsm_core::{ApplicationId, Volume};
+    use super::{SessionEnumeration, SessionMuteRecord};
+    use wsm_core::{ApplicationId, SessionId, Volume};
 
     use crate::PlatformError;
     use crate::worker::WorkerMessage;
@@ -1164,6 +1291,25 @@ mod unsupported_sessions {
         pub(crate) fn set_application_muted(
             &mut self,
             _application: ApplicationId,
+            _muted: bool,
+        ) -> Result<(), PlatformError> {
+            Err(PlatformError::Unsupported(
+                "WASAPI session control is only available on Windows",
+            ))
+        }
+
+        pub(crate) fn mute_application_for_handoff(
+            &mut self,
+            _application: ApplicationId,
+        ) -> Result<Vec<SessionMuteRecord>, PlatformError> {
+            Err(PlatformError::Unsupported(
+                "WASAPI session handoff is only available on Windows",
+            ))
+        }
+
+        pub(crate) fn set_session_muted(
+            &mut self,
+            _session: SessionId,
             _muted: bool,
         ) -> Result<(), PlatformError> {
             Err(PlatformError::Unsupported(

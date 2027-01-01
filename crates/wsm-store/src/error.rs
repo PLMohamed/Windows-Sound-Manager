@@ -24,4 +24,11 @@ pub enum StoreError {
 
     #[error("failed to serialize settings: {0}")]
     Serialize(#[from] toml::ser::Error),
+
+    #[error("{path} uses schema version {found}, but this build supports version {supported}")]
+    UnsupportedSchema {
+        path: PathBuf,
+        found: u32,
+        supported: u32,
+    },
 }
