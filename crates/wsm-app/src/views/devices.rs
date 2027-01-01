@@ -21,6 +21,7 @@ pub fn panel(
     let mut content = div()
         .flex()
         .flex_col()
+        .min_w(space::ZERO)
         .gap(space::XL)
         .child(toolbar(controller, state, theme, focus, cx));
 
@@ -115,7 +116,9 @@ fn toolbar(
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
+                .min_w(space::ZERO)
                 .gap(space::SM)
                 .child(settings.render(&theme))
                 .child(refresh.render(&theme)),
@@ -164,6 +167,7 @@ fn device_group(
     div()
         .flex()
         .flex_col()
+        .min_w(space::ZERO)
         .gap(space::MD)
         .child(
             ui::section_header(title)
@@ -221,7 +225,10 @@ fn device_row(
     let trailing = div()
         .flex()
         .items_center()
+        .justify_end()
         .flex_none()
+        .flex_wrap()
+        .min_w(space::ZERO)
         .gap(space::SM)
         .children(badges);
 
@@ -284,7 +291,9 @@ fn active_controls(
 
     let mut controls = div()
         .flex()
+        .flex_wrap()
         .items_center()
+        .min_w(space::ZERO)
         .gap(space::SM)
         .child(mute.render(&theme))
         .child(slider)

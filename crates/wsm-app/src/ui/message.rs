@@ -68,20 +68,23 @@ pub fn message(
     let content = div()
         .flex()
         .flex_col()
+        .min_w(space::ZERO)
         .gap(space::SM)
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(space::SM)
+                .min_w(space::ZERO)
                 .text_size(text::BASE)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.foreground)
                 .child(marker)
-                .child(title),
+                .child(div().flex_1().min_w(space::ZERO).child(title)),
         )
         .child(
             div()
+                .min_w(space::ZERO)
                 .text_size(text::BASE)
                 .text_color(colors.muted_foreground)
                 .child(body.into()),
@@ -101,5 +104,5 @@ pub fn message(
         None => element.into_any_element(),
     };
 
-    div().child(inner)
+    div().min_w(space::ZERO).max_w_full().child(inner)
 }

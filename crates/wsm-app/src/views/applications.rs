@@ -18,15 +18,20 @@ pub fn panel(
     let rows = state.application_rows();
     let total = state.applications().len();
 
-    let mut content = div().flex().flex_col().gap(space::XL).child(toolbar(
-        controller,
-        state,
-        theme,
-        focus,
-        cx,
-        total,
-        rows.len(),
-    ));
+    let mut content = div()
+        .flex()
+        .flex_col()
+        .min_w(space::ZERO)
+        .gap(space::XL)
+        .child(toolbar(
+            controller,
+            state,
+            theme,
+            focus,
+            cx,
+            total,
+            rows.len(),
+        ));
 
     if let Some(error) = state.last_error() {
         content = content.child(error_banner(controller, error, theme, focus, cx));
@@ -42,13 +47,18 @@ pub fn panel(
     } else if rows.is_empty() {
         content = content.child(empty_state(controller, state, theme, focus, cx, total));
     } else {
-        let mut list = div().flex().flex_col().gap(space::MD).child(
-            ui::section_header("Applications")
-                .description(
-                    "Each card controls every audio session the application currently owns.",
-                )
-                .render(&theme),
-        );
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .min_w(space::ZERO)
+            .gap(space::MD)
+            .child(
+                ui::section_header("Applications")
+                    .description(
+                        "Each card controls every audio session the application currently owns.",
+                    )
+                    .render(&theme),
+            );
 
         for row in &rows {
             list = list.child(application_row(theme, row, state, controller, focus, cx));
@@ -84,7 +94,12 @@ fn toolbar(
         .on_click(move |_, window, _| window.focus(&click_handle))
         .on_key_down(search_key_handler(controller.clone()));
 
-    let mut actions = div().flex().items_center().gap(space::SM);
+    let mut actions = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .min_w(space::ZERO)
+        .gap(space::SM);
     if searching {
         actions = actions.child(
             ui::button(
@@ -123,7 +138,9 @@ fn toolbar(
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
+                .min_w(space::ZERO)
                 .gap(space::SM)
                 .child(search)
                 .child(
@@ -273,7 +290,9 @@ fn application_row(
 
     let header = div()
         .flex()
+        .flex_wrap()
         .items_center()
+        .min_w(space::ZERO)
         .gap(space::SM)
         .child(icon)
         .child(
@@ -304,6 +323,8 @@ fn application_row(
                 .flex()
                 .items_center()
                 .flex_none()
+                .flex_wrap()
+                .min_w(space::ZERO)
                 .gap(space::XS)
                 .children(badges),
         );
@@ -347,7 +368,9 @@ fn application_row(
 
     let controls = div()
         .flex()
+        .flex_wrap()
         .items_center()
+        .min_w(space::ZERO)
         .gap(space::SM)
         .child(mute.render(&theme))
         .child(div().flex_1().min_w(layout::SLIDER_MIN_WIDTH).child(slider))

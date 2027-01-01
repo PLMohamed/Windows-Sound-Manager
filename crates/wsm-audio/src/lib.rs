@@ -16,6 +16,7 @@ pub mod render;
 pub mod resample;
 pub mod ring;
 pub mod thread;
+pub mod wasapi_engine;
 
 #[cfg(windows)]
 mod com;
@@ -39,8 +40,8 @@ pub use format::{
 };
 pub use mixer::{DEFAULT_GAIN_RAMP_FRAMES, GainRamp, MixBus};
 pub use output::{
-    DEFAULT_OUTPUT_RING_FRAMES, DEFAULT_TARGET_FILL_FRAMES, Output, OutputConfig, OutputSource,
-    OutputStats, create_output,
+    DEFAULT_OUTPUT_RING_FRAMES, DEFAULT_TARGET_FILL_FRAMES, Output, OutputConfig, OutputFeed,
+    OutputSource, OutputStats, create_output,
 };
 pub use render::{FrameSource, RenderOptions, RenderStats, RenderStream};
 #[cfg(feature = "fallback-resampler")]
@@ -49,3 +50,4 @@ pub use ring::{
     AudioRing, ChannelReceiver, ChannelSender, RingConsumer, RingProducer, bounded_channel,
 };
 pub use thread::{AudioProcessor, AudioThread, AudioThreadOptions, AudioThreadStats};
+pub use wasapi_engine::WasapiEngine;

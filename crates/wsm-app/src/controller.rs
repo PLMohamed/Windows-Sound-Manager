@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{Context, RenderImage};
-use wsm_audio::{AudioEngine, NullEngine};
+use wsm_audio::{AudioEngine, NullEngine, WasapiEngine};
 use wsm_core::{
     ApplicationId, AudioApplication, AudioDevice, AudioSession, DeviceDirection, DeviceId, RouteId,
     RouteLifecycle, RoutingGraph, Volume,
@@ -103,7 +103,7 @@ impl DeviceController {
         let handoff_store = HandoffStore::default_location();
         let loaded_handoffs = handoff_store.load_or_default();
 
-        let mut engine: Box<dyn AudioEngine> = Box::new(NullEngine::default());
+        let mut engine: Box<dyn AudioEngine> = Box::new(WasapiEngine::default());
         let mut routing_store_warning = loaded_routing.warning;
         if let Err(error) = engine.start() {
             routing_store_warning = Some(format!("Audio engine could not start: {error}"));
@@ -683,7 +683,7 @@ impl DeviceController {
                     && self
                         .routing_graph
                         .lifecycle(route.id)
-                        .is_some_and(RouteLifecycle::is_routable)
+                        .is_some_and(RouteLifecycle::is_active)
             })
             .map(|route| route.application)
             .collect()

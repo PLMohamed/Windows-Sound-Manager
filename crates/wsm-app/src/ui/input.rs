@@ -74,6 +74,9 @@ impl Input {
             .justify_center()
             .h(control::MD)
             .w(self.width.unwrap_or(layout::NUMERIC_WIDTH))
+            .min_w(space::ZERO)
+            .max_w_full()
+            .overflow_hidden()
             .when(self.start_aligned, |element| element.justify_start())
             .radius(Radius::Md)
             .border_1()
@@ -97,13 +100,23 @@ impl Input {
         let content: AnyElement = if self.value.is_empty() {
             match self.placeholder {
                 Some(placeholder) => div()
+                    .min_w(space::ZERO)
+                    .truncate()
                     .text_color(colors.muted_foreground)
                     .child(placeholder)
                     .into_any_element(),
-                None => div().child(self.value).into_any_element(),
+                None => div()
+                    .min_w(space::ZERO)
+                    .truncate()
+                    .child(self.value)
+                    .into_any_element(),
             }
         } else {
-            div().child(self.value).into_any_element()
+            div()
+                .min_w(space::ZERO)
+                .truncate()
+                .child(self.value)
+                .into_any_element()
         };
 
         element.child(content)

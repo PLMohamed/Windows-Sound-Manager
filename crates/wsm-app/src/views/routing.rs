@@ -73,6 +73,7 @@ pub fn panel(
     let mut content = div()
         .flex()
         .flex_col()
+        .min_w(space::ZERO)
         .gap(space::XL)
         .child(toolbar(controller, state, theme, focus, cx));
 
@@ -162,16 +163,21 @@ pub fn panel(
         return content;
     }
 
-    let mut sources = div().flex().flex_col().gap(space::MD).child(
-        ui::section_header("Applications")
-            .description(
-                "Choose one or more outputs for each application, or drag an application header \
-                 onto an output card. While routed, the original Windows session is muted so you \
-                 only hear the routed copy once. If an app becomes silent, turn on Keep original \
-                 output for that route.",
-            )
-            .render(&theme),
-    );
+    let mut sources = div()
+        .flex()
+        .flex_col()
+        .min_w(space::ZERO)
+        .gap(space::MD)
+        .child(
+            ui::section_header("Applications")
+                .description(
+                    "Choose one or more outputs for each application, or drag an application \
+                     header onto an output card. While routed, the original Windows session is \
+                     muted so you only hear the routed copy once. If an app becomes silent, turn \
+                     on Keep original output for that route.",
+                )
+                .render(&theme),
+        );
     for application in applications {
         sources = sources.child(source_card(
             theme,
@@ -224,6 +230,7 @@ fn toolbar(
     ui::toolbar()
         .child(
             div()
+                .min_w(space::ZERO)
                 .text_size(text::XS)
                 .text_color(colors.muted_foreground)
                 .child(SharedString::from(format!(
@@ -248,13 +255,21 @@ fn output_devices(
     div()
         .flex()
         .flex_col()
+        .min_w(space::ZERO)
         .gap(space::MD)
         .child(
             ui::section_header("Output devices")
                 .description("Render endpoints that applications can be routed to.")
                 .render(&theme),
         )
-        .child(div().flex().flex_wrap().gap(space::MD).children(cards))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .min_w(space::ZERO)
+                .gap(space::MD)
+                .children(cards),
+        )
 }
 
 fn output_device_card(
@@ -313,6 +328,7 @@ fn output_device_card(
         .id(("route-device", device.id.get()))
         .flex_1()
         .min_w(layout::SEARCH_WIDTH)
+        .max_w_full()
         .hover(move |style| style.border_color(colors.ring))
         .on_drop({
             let controller = controller.clone();
@@ -391,7 +407,9 @@ fn source_card(
 
     let header_inner = div()
         .flex()
+        .flex_wrap()
         .items_center()
+        .min_w(space::ZERO)
         .gap(space::SM)
         .child(icon)
         .child(
@@ -422,6 +440,7 @@ fn source_card(
                 .flex()
                 .items_center()
                 .flex_none()
+                .flex_wrap()
                 .gap(space::XS)
                 .children(badges),
         );
@@ -448,7 +467,12 @@ fn source_card(
             .into_any_element()
     };
 
-    let mut body = div().flex().flex_col().gap(space::MD).child(header);
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .min_w(space::ZERO)
+        .gap(space::MD)
+        .child(header);
 
     if !application.is_system {
         if available_outputs.is_empty() {
@@ -501,6 +525,7 @@ fn source_card(
                 div()
                     .flex()
                     .flex_col()
+                    .min_w(space::ZERO)
                     .gap(space::XS)
                     .child(
                         div()
@@ -514,6 +539,7 @@ fn source_card(
                             .flex_row()
                             .flex_wrap()
                             .items_center()
+                            .min_w(space::ZERO)
                             .gap(space::XS)
                             .children(choices),
                     ),
@@ -539,6 +565,7 @@ fn source_card(
             div()
                 .flex()
                 .flex_col()
+                .min_w(space::ZERO)
                 .gap(space::SM)
                 .child(
                     div()
@@ -550,7 +577,7 @@ fn source_card(
         );
     }
 
-    ui::card().content(body).render(&theme)
+    ui::card().content(body).render(&theme).min_w(space::ZERO)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -675,6 +702,7 @@ fn route_row(
         .flex_row()
         .flex_wrap()
         .items_center()
+        .min_w(space::ZERO)
         .gap(space::XS);
     let mut repair_controls = Vec::new();
     let mut has_repair_controls = false;
@@ -724,18 +752,23 @@ fn route_row(
 
     let header = div()
         .flex()
+        .flex_wrap()
         .items_center()
         .justify_between()
         .gap(space::SM)
+        .min_w(space::ZERO)
         .child(
             div()
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .gap(space::SM)
+                .flex_1()
                 .min_w(space::ZERO)
                 .child(
                     div()
                         .truncate()
+                        .min_w(space::ZERO)
                         .text_size(text::BASE)
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(colors.foreground)
@@ -746,6 +779,7 @@ fn route_row(
                         .flex()
                         .items_center()
                         .flex_none()
+                        .flex_wrap()
                         .gap(space::XS)
                         .children(badges),
                 ),
@@ -755,6 +789,8 @@ fn route_row(
                 .flex()
                 .items_center()
                 .flex_none()
+                .flex_wrap()
+                .min_w(space::ZERO)
                 .gap(space::XS)
                 .children(actions),
         );
@@ -762,6 +798,7 @@ fn route_row(
     let mut row = div()
         .flex()
         .flex_col()
+        .min_w(space::ZERO)
         .gap(space::SM)
         .p(space::MD)
         .radius(Radius::Md)
@@ -772,6 +809,7 @@ fn route_row(
     if let Some(reason) = status_line {
         row = row.child(
             div()
+                .min_w(space::ZERO)
                 .text_size(text::XS)
                 .text_color(if lifecycle.is_error() {
                     colors.destructive

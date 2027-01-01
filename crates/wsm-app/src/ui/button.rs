@@ -176,6 +176,8 @@ impl Button {
             .items_center()
             .justify_center()
             .gap(space::SM)
+            .min_w(space::ZERO)
+            .max_w_full()
             .h(height)
             .radius(Radius::Md)
             .border_1()
@@ -196,7 +198,7 @@ impl Button {
                 .text_color(theme.colors.disabled)
                 .cursor_default()
                 .child(status::spinner(theme, spinner_id))
-                .child(label);
+                .child(div().min_w(space::ZERO).truncate().child(label));
 
             // A loading button is disabled, so it must leave the tab order too.
             return element;
@@ -242,7 +244,7 @@ impl Button {
             });
         }
 
-        element.child(label)
+        element.child(div().min_w(space::ZERO).truncate().child(label))
     }
 }
 

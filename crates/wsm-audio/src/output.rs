@@ -187,11 +187,42 @@ impl OutputMetrics {
 pub struct Output {
     config: OutputConfig,
     gain_target: Arc<AtomicU32>,
-    producer: RingProducer,
+    producer: Option<RingProducer>,
     metrics: Arc<OutputMetrics>,
     render: Option<RenderStream>,
     started: bool,
     isolated: bool,
+}
+
+/// Mixing-side producer handle detached from an [`Output`].
+///
+/// Used when another thread (for example a process-loopback capture thread)
+/// feeds the output ring directly while the [`Output`] handle stays on the
+/// control side for start, stop, gain and health polling. Pushing is
+/// preallocated and lock-free.
+pub struct OutputFeed {
+    producer: RingProducer,
+    metrics: Arc<OutputMetrics>,
+}
+
+impl OutputFeed {
+    /// Copies a finished stereo mix into the output's ring.
+    ///
+    /// Returns the number of whole frames processed. Runs on the producer
+    /// thread: no allocation, locks, or logging.
+    pub fn push_mix(&mut self, frames: &[f32]) -> usize {
+        let frames_written = self.producer.push(frames);
+        self.metrics
+            .frames_pushed
+            .fetch_add(frames_written as u64, Ordering::Relaxed);
+        frames_written
+    }
+
+    /// Ring capacity in stereo frames.
+    #[must_use]
+    pub fn ring_capacity_frames(&self) -> usize {
+        self.producer.capacity_frames()
+    }
 }
 
 /// Creates a new output and its matching render-thread source.
@@ -221,7 +252,7 @@ pub fn create_output(config: OutputConfig) -> Result<(Output, OutputSource), Aud
     let output = Output {
         config,
         gain_target,
-        producer,
+        producer: Some(producer),
         metrics,
         render: None,
         started: false,
@@ -276,6 +307,20 @@ impl Output {
             Some(mut stream) => stream.stop(),
             None => Ok(()),
         }
+    }
+
+    /// Detaches the ring producer from this output so another thread can feed
+    /// it directly.
+    ///
+    /// After this call [`Output::push_mix`] returns `0`; the render stream,
+    /// gain control and health polling stay on this handle. Returns `None`
+    /// when the feed was already detached.
+    pub fn take_feed(&mut self) -> Option<OutputFeed> {
+        let producer = self.producer.take()?;
+        Some(OutputFeed {
+            producer,
+            metrics: Arc::clone(&self.metrics),
+        })
     }
 
     /// True while the output's render thread is alive.
@@ -342,7 +387,10 @@ impl Output {
         if self.isolated {
             return 0;
         }
-        let frames_written = self.producer.push(frames);
+        let Some(producer) = &mut self.producer else {
+            return 0;
+        };
+        let frames_written = producer.push(frames);
         self.metrics
             .frames_pushed
             .fetch_add(frames_written as u64, Ordering::Relaxed);
@@ -367,9 +415,11 @@ impl Output {
     #[must_use]
     pub fn stats(&self) -> OutputStats {
         let mut stats = self.metrics.snapshot();
-        stats.ring_overruns = self.producer.overruns();
-        stats.ring_dropped_frames = self.producer.dropped_frames();
-        stats.ring_buffered_frames = self.producer.buffered_frames();
+        if let Some(producer) = &self.producer {
+            stats.ring_overruns = producer.overruns();
+            stats.ring_dropped_frames = producer.dropped_frames();
+            stats.ring_buffered_frames = producer.buffered_frames();
+        }
         stats
     }
 
@@ -831,5 +881,18 @@ mod tests {
         );
         assert!(stats.ratio_ppm > 0.0);
         assert!(source.ratio_ppm() > 0.0);
+    }
+
+    #[test]
+    fn detached_feed_keeps_feeding_the_render_source() {
+        let (mut output, mut source) = create_output(config(1, 1.0)).expect("create output");
+        let mut feed = output.take_feed().expect("output feed");
+        assert!(output.take_feed().is_none());
+        assert_eq!(output.push_mix(&constant_frames(64, 0.5)), 0);
+
+        assert_eq!(feed.push_mix(&constant_frames(256, 0.25)), 256);
+        let rendered = fill_output(&mut source, 200);
+        assert!(rendered.iter().all(|sample| (*sample - 0.25).abs() < 1e-6));
+        assert_eq!(output.stats().frames_pushed, 256);
     }
 }

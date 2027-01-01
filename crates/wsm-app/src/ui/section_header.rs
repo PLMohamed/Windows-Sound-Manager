@@ -23,17 +23,23 @@ impl SectionHeader {
 
     pub fn render(self, theme: &Theme) -> Div {
         let colors = theme.colors;
-        let mut header = div().flex().flex_col().gap(space::XS).child(
-            div()
-                .text_size(text::LG)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.foreground)
-                .child(self.title),
-        );
+        let mut header = div()
+            .flex()
+            .flex_col()
+            .min_w(space::ZERO)
+            .gap(space::XS)
+            .child(
+                div()
+                    .text_size(text::LG)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.foreground)
+                    .child(self.title),
+            );
 
         if let Some(description) = self.description {
             header = header.child(
                 div()
+                    .min_w(space::ZERO)
                     .text_size(text::XS)
                     .text_color(colors.muted_foreground)
                     .child(description),
@@ -65,6 +71,7 @@ pub fn page_header(
     div()
         .flex()
         .flex_col()
+        .min_w(space::ZERO)
         .gap(space::SM)
         .child(
             div()
@@ -76,6 +83,7 @@ pub fn page_header(
         .child(
             div()
                 .max_w(layout::MAX_CONTENT)
+                .min_w(space::ZERO)
                 .text_size(text::BASE)
                 .text_color(colors.muted_foreground)
                 .child(description.into()),

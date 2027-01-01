@@ -60,6 +60,7 @@ impl Card {
         let mut card = div()
             .flex()
             .flex_col()
+            .min_w(space::ZERO)
             .radius(Radius::Xl)
             .border_1()
             .border_color(colors.border)
@@ -96,9 +97,11 @@ impl Card {
 
             let header = div()
                 .flex()
+                .flex_wrap()
                 .items_start()
                 .justify_between()
                 .gap(space::LG)
+                .min_w(space::ZERO)
                 .child(text_column)
                 .children(self.header_trailing);
 

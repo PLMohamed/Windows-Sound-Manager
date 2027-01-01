@@ -76,6 +76,7 @@ pub fn panel(theme: Theme, section: Section) -> Div {
     div()
         .flex()
         .flex_col()
+        .min_w(space::ZERO)
         .gap(space::XL)
         .child(
             ui::section_header("Planned capabilities")
